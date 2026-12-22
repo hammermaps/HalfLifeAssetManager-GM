@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <glm/vec3.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include "formats/studiomodel/StudioModelFileFormat.hpp"
 #include "graphics/OpenGL.hpp"
@@ -92,6 +93,46 @@ struct StudioSequencePivot
 	int End = 0;
 };
 
+/**
+*	@brief Additional field stored in the Xash3D/PrimeXT sequence description.
+*/
+struct StudioAutoLayer
+{
+	int Sequence = 0;
+	int Pose = 0;
+	int Flags = 0;
+	float Start = 0;
+	float Peak = 0;
+	float Tail = 0;
+	float End = 0;
+};
+
+struct StudioIKLock
+{
+	int Chain = 0;
+	float PositionWeight = 0;
+	float LocalQuatWeight = 0;
+	int Flags = 0;
+};
+
+struct StudioIKRule
+{
+	mstudioikrule_t Rule{};
+	std::vector<std::byte> ErrorData;
+};
+
+struct StudioAnimationDesc
+{
+	std::string Label;
+	float FPS = 0;
+	int Flags = 0;
+	int NumFrames = 0;
+	int NumMovements = 0;
+	int NumIKRules = 0;
+	std::vector<mstudiomovement_t> Movements;
+	std::vector<StudioIKRule> IKRules;
+};
+
 struct StudioSequence
 {
 	std::string Label;
@@ -129,6 +170,20 @@ struct StudioSequence
 	int NodeFlags = 0;
 
 	int NextSequence = 0;
+
+	// Xash3D / PrimeXT sequence data.
+	std::vector<float> BoneWeights;
+	std::vector<StudioAutoLayer> AutoLayers;
+	std::vector<StudioIKLock> IKLocks;
+	std::vector<float> PoseKeys;
+	std::array<std::uint8_t, SequenceBlendCount> GroupSize{};
+	int PoseKeyIndex = 0;
+	//! Preserve an opaque sequence-local key-value block while editing.
+	std::vector<std::byte> KeyValues;
+	int CyclePoseIndex = 0;
+	int FadeInTime = 0;
+	int FadeOutTime = 0;
+	std::vector<StudioAnimationDesc> AnimationDescs;
 };
 
 struct StudioAttachment
@@ -157,6 +212,53 @@ struct StudioBoneWeight
 {
 	StudioBone* Bone = nullptr;
 	float Weight = 0;
+};
+
+struct StudioProceduralBone
+{
+	int Type = 0;
+
+	std::unique_ptr<mstudioaxisinterpbone_t> AxisInterp;
+	std::unique_ptr<mstudioquatinterpbone_t> QuatInterp;
+	std::vector<mstudioquatinterpinfo_t> QuatTriggers;
+	std::unique_ptr<mstudioaimatbone_t> AimAt;
+	std::unique_ptr<mstudiojigglebone_t> Jiggle;
+};
+
+/**
+*	@brief Xash3D/PrimeXT per-bone extended data (mstudioboneinfo_t).
+*/
+struct StudioBoneInfo
+{
+	std::array<float, 12> PoseToBone{};
+	glm::quat Alignment{1.0f, 0.0f, 0.0f, 0.0f};
+	int ProcType = 0;
+	glm::quat AlignedQuat{1.0f, 0.0f, 0.0f, 0.0f};
+	std::array<int, 10> Reserved{};
+
+	StudioProceduralBone Procedural;
+};
+
+struct StudioPoseParameter
+{
+	std::string Name;
+	int Flags = 0;
+	float Start = 0;
+	float End = 0;
+	float Loop = 0;
+};
+
+struct StudioIKChainLink
+{
+	int Bone = 0;
+	glm::vec3 KneeDir{0};
+};
+
+struct StudioIKChain
+{
+	std::string Name;
+	int LinkType = 0;
+	std::vector<StudioIKChainLink> Links;
 };
 
 struct StudioModelVertexInfo
@@ -254,12 +356,27 @@ public:
 
 	std::vector<std::vector<std::uint8_t>> Transitions;
 
-	// Xash3D extensions.
+	// Xash3D / PrimeXT extensions.
 	//! True when the model stores per-vertex bone weights (and poseToBone data).
 	bool HasBoneWeights = false;
 
-	//! Inverse bind pose per bone (bone space -> model space), row-major 3x4.
-	std::vector<std::array<float, 12>> BoneInfoPoseToBone;
+	//! True when the model carries an extended per-bone info block.
+	bool HasBoneInfo = false;
+
+	//! Extended per-bone data. Parallel to Bones when HasBoneInfo is true.
+	std::vector<StudioBoneInfo> BoneInfo;
+
+	//! Xash3D / PrimeXT pose parameters.
+	std::vector<StudioPoseParameter> PoseParameters;
+
+	//! Xash3D / PrimeXT IK chains.
+	std::vector<StudioIKChain> IKChains;
+
+	//! Xash3D / PrimeXT autoplay IK locks (studiohdr2).
+	std::vector<StudioIKLock> IKAutoplayLocks;
+
+	//! Xash3D / PrimeXT studiohdr2 key-value block.
+	std::vector<std::byte> KeyValues;
 
 	//! Descriptors for textures that cycle through a frame list.
 	std::vector<std::unique_ptr<StudioAnimatedTexture>> AnimatedTextures;

@@ -94,6 +94,9 @@ private:
 	std::uint8_t _blending[STUDIO_MAX_BLENDERS] = {0, 0};			// animation blending
 	float _blendingValues[STUDIO_MAX_BLENDERS] = {};
 
+	std::vector<float> _poseParameters;
+	bool _enableIK = true;
+
 	float _lastEventCheck = 0;				//Last time we checked for animation events.
 	float _animTime = 0;				//Time when the frame was set.
 
@@ -195,6 +198,30 @@ public:
 	std::uint8_t GetMouth() const { return _mouth; }
 
 	void SetMouth(std::uint8_t value);
+
+	/**
+	*	@brief Returns the number of pose parameters defined by the model.
+	*/
+	int GetNumPoseParameters() const;
+
+	/**
+	*	@brief Gets a pose parameter in its authored [start, end] range.
+	*/
+	float GetPoseParameterValue(int index) const;
+
+	/**
+	*	@brief Sets a pose parameter from its authored [start, end] range.
+	*/
+	void SetPoseParameter(int index, float value);
+
+	/**
+	*	@brief Resets all pose parameters to their default values.
+	*/
+	void ResetPoseParameters();
+
+	bool IsIKEnabled() const { return _enableIK; }
+
+	void SetIKEnabled(bool value) { _enableIK = value; }
 
 	void SetBlendMode(StudioBlendMode blendMode)
 	{

@@ -37,6 +37,15 @@ Used for audio file decoding.
 
 Dependencies included by libnyquist can be found [here](https://github.com/ddiakopoulos/libnyquist/blob/master/COPYING).
 
+* [Half-Life Unified SDK Map Decompiler](https://github.com/twhl-community/HalfLife.UnifiedSdk.MapDecompiler) - Copyright (c) Sam Vanheer and contributors, distributed under the GNU General Public License version 2.0 only.
+
+Vendored source under `tools/mapdecompiler/`, built as a separate program that HLAM
+starts as a child process (`HLAM_MAPDECOMPILER` CMake option, off by default). It
+is not linked into HLAM and does not change the license of this program. Its own
+license files (`LICENSE`, `Sledge_LICENSE`, `Sledge_Formats_LICENSE`) and
+`PROVENANCE.md` ship with the tool. The decompiler's algorithms are derived from
+Quake 3's GPLv2 `bspc`; Sledge code is BSD-3-Clause, Sledge.Formats is MIT.
+
 * [Qt](https://www.qt.io/) - Copyright 2023 The Qt Company Ltd, distributed under the GNU Lesser General Public License (LGPL) version 2.1.
 
 Used for the user interface and configuration files.

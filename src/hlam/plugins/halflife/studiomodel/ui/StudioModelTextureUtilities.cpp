@@ -157,6 +157,7 @@ QImage CreateUVMapImage(
 	const studiomdl::EditableStudioModel& model, int textureIndex, int meshIndex, bool antiAliasLines, float textureScale, qreal lineWidth)
 {
 	const auto& texture = model.Textures[textureIndex]->Data;
+	const bool uvCoords = (model.Textures[textureIndex]->Flags & STUDIO_NF_UV_COORDS) != 0;
 
 	//RGBA format because only the UV lines need to be drawn, with no background
 	QImage image{static_cast<int>(std::ceil(texture.Width * textureScale)), static_cast<int>(std::ceil(texture.Height * textureScale)),
@@ -172,7 +173,20 @@ QImage CreateUVMapImage(
 
 	auto fixCoords = [=](int x, int y)
 	{
-		return QPointF(x * textureScale, y * textureScale);
+		QPointF result;
+
+		if (uvCoords)
+		{
+			result = QPointF(
+				StudioHalfToFloat(static_cast<short>(x)) * texture.Width * textureScale,
+				StudioHalfToFloat(static_cast<short>(y)) * texture.Height * textureScale);
+		}
+		else
+		{
+			result = QPointF(x * textureScale, y * textureScale);
+		}
+
+		return result;
 	};
 
 	auto meshes = model.ComputeMeshList(textureIndex);

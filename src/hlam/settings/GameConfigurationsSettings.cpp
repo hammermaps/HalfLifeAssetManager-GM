@@ -1,17 +1,50 @@
 #include <algorithm>
+#include <filesystem>
 
 #include <QDir>
 #include <QFileInfo>
 #include <QSettings>
+#include <QStringList>
 
+#include "application/AssetIO.hpp"
 #include "filesystem/FileSystem.hpp"
 #include "filesystem/FileSystemConstants.hpp"
 
 #include "formats/liblist/LiblistReader.hpp"
+#include "formats/pak/PakMount.hpp"
 
 #include "qt/QtLogging.hpp"
 
 #include "settings/GameConfigurationsSettings.hpp"
+
+namespace
+{
+QString NormalizeMountedArchivePath(const QString& path)
+{
+	const QFileInfo info{path};
+	const QString canonical = info.canonicalFilePath();
+	if (!canonical.isEmpty())
+	{
+		return canonical;
+	}
+
+	return info.absoluteFilePath();
+}
+
+bool MountedPathEquals(const QString& lhs, const QString& rhs)
+{
+#if defined(Q_OS_WIN)
+	return lhs.compare(rhs, Qt::CaseInsensitive) == 0;
+#else
+	return lhs == rhs;
+#endif
+}
+
+bool HasPackageExtension(const QString& path)
+{
+	return path.endsWith(".pak", Qt::CaseInsensitive) || path.endsWith(".pxpak", Qt::CaseInsensitive);
+}
+}
 
 GameConfigurationsSettings::GameConfigurationsSettings(QSettings* settings, std::shared_ptr<spdlog::logger> logger)
 	: BaseSettings(settings)
@@ -23,6 +56,8 @@ GameConfigurationsSettings::GameConfigurationsSettings(QSettings* settings, std:
 void GameConfigurationsSettings::LoadSettings()
 {
 	RemoveAll();
+
+	_mountedArchives.clear();
 
 	_settings->beginGroup("GameConfigurations");
 
@@ -69,6 +104,29 @@ void GameConfigurationsSettings::LoadSettings()
 
 	SetDefaultConfiguration(_settings->value("DefaultConfigurationId").toUuid());
 
+	const QStringList mountedArchives = _settings->value("MountedArchives").toStringList();
+	for (const QString& path : mountedArchives)
+	{
+		const QFileInfo info{path};
+		if (!info.exists() || !info.isFile() || !HasPackageExtension(path))
+		{
+			continue;
+		}
+
+		const QString normalized = NormalizeMountedArchivePath(path);
+		const std::string storedPath = normalized.toStdString();
+		const bool duplicate = std::any_of(_mountedArchives.begin(), _mountedArchives.end(),
+			[&](const std::string& existing)
+			{
+				return MountedPathEquals(QString::fromStdString(existing), normalized);
+			});
+
+		if (!duplicate && !storedPath.empty())
+		{
+			_mountedArchives.push_back(storedPath);
+		}
+	}
+
 	_settings->endGroup();
 }
 
@@ -101,6 +159,13 @@ void GameConfigurationsSettings::SaveSettings()
 	_settings->endArray();
 
 	_settings->setValue("DefaultConfigurationId", _defaultConfiguration);
+
+	QStringList mountedArchives;
+	for (const auto& archivePath : _mountedArchives)
+	{
+		mountedArchives.push_back(QString::fromStdString(archivePath));
+	}
+	_settings->setValue("MountedArchives", mountedArchives);
 
 	_settings->endGroup();
 }
@@ -270,6 +335,111 @@ void GameConfigurationsSettings::SetDefaultConfiguration(const QUuid& id)
 	}
 }
 
+bool GameConfigurationsSettings::MountArchive(std::string archivePath)
+{
+	const QString path = NormalizeMountedArchivePath(QString::fromStdString(archivePath));
+	if (path.isEmpty() || !HasPackageExtension(path))
+	{
+		return false;
+	}
+
+	const QFileInfo info{path};
+	if (!info.exists() || !info.isFile())
+	{
+		return false;
+	}
+
+	const bool alreadyMounted = std::any_of(_mountedArchives.begin(), _mountedArchives.end(),
+		[&](const std::string& existing)
+		{
+			return MountedPathEquals(QString::fromStdString(existing), path);
+		});
+	if (alreadyMounted)
+	{
+		return true;
+	}
+
+	try
+	{
+		// Validate readability without loading the directory entries' payloads.
+		pak::MountedArchive::Open(std::filesystem::u8path(path.toStdString()));
+	}
+	catch (const AssetException& e)
+	{
+		_logger->error("Unable to mount package \"{}\": {}", path.toStdString(), e.what());
+		return false;
+	}
+
+	_mountedArchives.push_back(path.toStdString());
+	emit MountedArchivesChanged();
+	return true;
+}
+
+bool GameConfigurationsSettings::IsArchiveMounted(std::string_view archivePath) const
+{
+	const QString path = NormalizeMountedArchivePath(QString::fromStdString(std::string{archivePath}));
+	return std::any_of(_mountedArchives.begin(), _mountedArchives.end(),
+		[&](const std::string& existing)
+		{
+			return MountedPathEquals(QString::fromStdString(existing), path);
+		});
+}
+
+void GameConfigurationsSettings::UnmountArchive(std::string_view archivePath)
+{
+	const QString path = NormalizeMountedArchivePath(QString::fromStdString(std::string{archivePath}));
+
+	const auto newEnd = std::remove_if(_mountedArchives.begin(), _mountedArchives.end(),
+		[&](const std::string& existing)
+		{
+			return MountedPathEquals(QString::fromStdString(existing), path);
+		});
+
+	if (newEnd == _mountedArchives.end())
+	{
+		return;
+	}
+
+	_mountedArchives.erase(newEnd, _mountedArchives.end());
+	emit MountedArchivesChanged();
+}
+
+void GameConfigurationsSettings::MoveMountedArchive(std::string_view archivePath, int delta)
+{
+	if (delta == 0 || _mountedArchives.size() < 2)
+	{
+		return;
+	}
+
+	const QString path = NormalizeMountedArchivePath(QString::fromStdString(std::string{archivePath}));
+	const auto it = std::find_if(_mountedArchives.begin(), _mountedArchives.end(),
+		[&](const std::string& existing)
+		{
+			return MountedPathEquals(QString::fromStdString(existing), path);
+		});
+	if (it == _mountedArchives.end())
+	{
+		return;
+	}
+
+	const int oldIndex = static_cast<int>(std::distance(_mountedArchives.begin(), it));
+	const int newIndex = std::clamp(oldIndex + delta, 0, static_cast<int>(_mountedArchives.size()) - 1);
+	if (newIndex == oldIndex)
+	{
+		return;
+	}
+
+	std::string value = std::move(*it);
+	_mountedArchives.erase(_mountedArchives.begin() + oldIndex);
+	_mountedArchives.insert(_mountedArchives.begin() + newIndex, std::move(value));
+	emit MountedArchivesChanged();
+}
+
+void GameConfigurationsSettings::NotifyFileSystemsChanged()
+{
+	emit MountedArchivesChanged();
+}
+
 void GameConfigurationsSettings::InitializeFileSystem(IFileSystem& fileSystem, const QString& assetFileName) const
 {
 	fileSystem.RemoveAllSearchPaths();
@@ -301,7 +471,7 @@ void GameConfigurationsSettings::InitializeFileSystem(IFileSystem& fileSystem, c
 		if (!configuration->ModDirectory.isEmpty())
 		{
 			const auto liblistFileName = QDir::toNativeSeparators(configuration->ModDirectory + "/liblist.gam");
-			
+
 			if (auto liblist = LiblistReader::Read(liblistFileName.toStdString()); liblist)
 			{
 				const QString fallbackDirectory = QString::fromStdString((*liblist)["fallback_dir"]);
@@ -319,6 +489,17 @@ void GameConfigurationsSettings::InitializeFileSystem(IFileSystem& fileSystem, c
 					}
 				}
 			}
+		}
+	}
+
+	// Explicitly mounted packages follow configured game directories (packages
+	// auto-mounted there keep engine loose/archive priority), in user order.
+	for (const auto& archivePath : _mountedArchives)
+	{
+		std::string path = archivePath;
+		if (!fileSystem.AddArchiveSearchPath(std::move(path)))
+		{
+			_logger->warn("Mounted package \"{}\" could not be opened", archivePath);
 		}
 	}
 }

@@ -1,8 +1,24 @@
 target_sources(HLAM
 	PRIVATE
+		IndexedImageConversion.cpp
+		IndexedImageConversion.hpp
 		activity.hpp
 		DrawConstants.hpp
 		liblist/LiblistReader.cpp
+		spr/SpriteDocument.cpp
+		spr/SpriteDocument.hpp
+		spr/SpriteIO.cpp
+		spr/SpriteIO.hpp
+		spr/SpriteConversion.cpp
+		spr/SpriteConversion.hpp
+		pak/PakArchive.cpp
+		pak/PakArchive.hpp
+		pak/PakIO.cpp
+		pak/PakIO.hpp
+		pak/PakMount.cpp
+		pak/PakMount.hpp
 		liblist/LiblistReader.hpp)
 
+add_subdirectory(bsp)
 add_subdirectory(studiomodel)
+add_subdirectory(wad)

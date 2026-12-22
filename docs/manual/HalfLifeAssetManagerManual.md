@@ -30,6 +30,10 @@ This document was made to be converted to PDF with this Visual Studio Code exten
 	* [6.3 Xash StudioModel](#63-xash-studiomodel)
 	* [6.4 Counter-Strike Nexon StudioModel](#64-counter-strike-nexon-studiomodel)
 	* [6.5 Quake 1 Alias Model](#65-quake-1-alias-model)
+	* [6.6 WAD3 Texture Archives](#66-wad3-texture-archives)
+	* [6.7 Half-Life Sprites (IDSP)](#67-half-life-sprites-idsp)
+	* [6.8 Quake/GoldSrc PAK and Extended PXPK Archives](#68-quakegoldsrc-pak-and-extended-pxpk-archives)
+	* [6.9 Half-Life BSP Files and Map Decompilation](#69-half-life-bsp-files-and-map-decompilation)
 * [7 Menus](#7-menus)
 	* [7.1 File](#71-file)
 	* [7.2 Edit](#72-edit)
@@ -46,6 +50,7 @@ This document was made to be converted to PDF with this Visual Studio Code exten
 	* [8.4 External Programs](#84-external-programs)
 	* [8.5 Assets](#85-assets)
 	* [8.6 Game Configurations](#86-game-configurations)
+	* [8.7 Map Decompiler](#87-map-decompiler)
 * [9 Half-Life 1 StudioModel](#9-half-life-1-studiomodel)
 	* [9.1 Asset Load Behavior](#91-asset-load-behavior)
 	* [9.2 Asset Menu](#92-asset-menu)
@@ -159,9 +164,7 @@ See Section [Supported External Programs](#842-supported-external-programs) for 
 
 ## 6.3 Xash StudioModel
 
-The Xash StudioModel format identified as IDST version 10 with additional Xash-specific data is recognized and forwarded to a user-configured Xash Model Viewer if configured in the [Studiomodel options page](#944-open-xash-models-in-xash-model-viewer).
-
-If a Xash model is loaded in HLAM itself and then saved any Xash-specific data included in the model will be lost. HLAM warns users about this before saving.
+The Xash StudioModel format identified as IDST version 10 with additional Xash3D/PrimeXT-specific data (studiohdr2, pose parameters, IK data, bone weights, autolayers, procedural/jiggle bones and extended texture flags) is supported natively.
 
 See Section [Supported External Programs](#842-supported-external-programs) for more information.
 
@@ -176,6 +179,53 @@ See Section [Supported External Programs](#842-supported-external-programs) for 
 The Quake 1 Alias Model format identified as IDPO is recognized and forwarded to a user-configured Quake 1 Model Viewer.
 
 See Section [Supported External Programs](#842-supported-external-programs) for more information.
+
+## 6.6 WAD3 Texture Archives
+
+Half-Life 1 WAD3 archives (`.wad`) can be opened, browsed, previewed, edited and saved directly. Editable miptex lumps (type `0x43`) can be renamed, replaced, duplicated, deleted, exported to PNG and imported from PNG, BMP, JPEG or TIFF images. Imports support fast or median-cut quantization, optional Floyd-Steinberg dithering, optional proportional resizing to valid dimensions, transparency for `{` textures (palette index 255) and automatic mipmap generation.
+
+Unsupported lump types (for example palettes, pictures, fonts and scripts) are preserved unchanged and shown as read-only entries so saving an edited WAD never silently discards them. Corrupt entries are reported with their error message and are only preserved when their raw bytes are still available. WAD3 archives are written atomically via a temporary file; duplicate names and unusual dimensions are reported before saving. Use the `WAD3 > New WAD...` tool menu to create an empty archive, or `Asset > Import Images...` and `Import Folder...` (also drag-and-drop) to add textures. All edits are undoable.
+
+## 6.7 Half-Life Sprites (IDSP)
+
+Half-Life sprite files (`.spr`, `IDSP` version 2) can be opened, previewed, edited, exported and created directly. The editor shows a frame tree for single-frame entries, frame groups and Xash3D angled groups (8 directions), with a pixel-accurate preview (checkerboard for transparency, origin/hotspot crosshair and an optional additive-blend approximation), palette inspection, playback with speed control, and undoable editing of header metadata (orientation, texture format, sync type, bounding radius, maximum frame dimensions and standard Half-Life beam length), frame origins, frame durations and frame order.
+
+All four Half-Life texture formats are decoded according to their engine semantics: `SPR_NORMAL` and `SPR_ADDITIVE` are opaque indexed images, `SPR_ALPHTEST` treats palette index 255 as transparent, and `SPR_INDEXALPHA` stores alpha in the pixel index with the RGB tint in palette entry 255. Importing images accepts PNG, BMP, TGA and JPEG files (or folders, with natural sequence sorting); the import dialog exposes sprite type, texture format, quantization (fast 6x7x6 or median-cut), dithering, alpha threshold, optional downscaling, common-canvas padding and single-frame or animated-group layout. New frames added to an existing sprite are mapped to the existing palette so other frames keep their colors. Frames can be replaced, duplicated, deleted, reordered, grouped/split, and their origins centered or applied to all frames. `Export All...` writes numbered PNG files (`frame_0000.png`, ...) together with `sprite.meta`; importing that folder restores frame order, origins, grouping and intervals.
+
+The reader validates the full file before accessing pixels, rejects unknown versions, invalid frame types, bad palettes, conflicting header dimensions, truncated data and invalid intervals with specific error messages, preserves trailing file padding, and writes atomically through a temporary file. HLAM uses the standard Half-Life float bounding radius and beam-length fields; the engine loader additionally recognizes the legacy Xash3D integer face-culling marker (`facetype == 1`) in the beam-length field for backward compatibility. Use `Sprite > New Sprite from Images...` or `New Sprite from Folder...` to create a `.spr` from source images.
+
+## 6.8 Quake/GoldSrc PAK and Extended PXPK Archives
+
+Standard Quake/GoldSrc PAK files (`.pak`, `PACK` signature) and the PrimeXT extended package format (`.pxpak`, `PXPK` version 1) can be opened in a tree/list browser with relative path, size, offset, asset type, compression and status columns. Filter by path, type and minimum size, sort by archive order/name/size/type/offset, inspect duplicate paths and unsafe paths, preview text and images, inspect generic binary entries as hex, and use `Open in HLAM` (or double-click) to forward WAD, SPR, Studio model, image or other recognized entries to the corresponding HLAM provider.
+
+Entries can be imported from files or whole folders (optional archive root), replaced, renamed, moved and deleted with undo/redo. Selected entries, selected folders or the complete archive can be extracted to a chosen directory; extraction preserves directory structure, rejects absolute paths, drive prefixes, `.`/`..` segments, empty components and control characters, and offers Overwrite, Keep Both, Skip and Cancel All for existing files. Import conflicts offer Replace, Keep Both, Skip and Cancel. Standard PAK entries are stored byte-for-byte and limited to 55-byte paths and 32-bit offsets/lengths; the extended PXPK format supports long paths, zlib compression (stored or deflated per entry, zlib only when smaller), CRC32 checks for the directory and every entry, and an asset-type hint so shaders (`glsl/`, `.glsl`, `.frag`, ...), normal maps (`*_norm`, `*_normal` images), textures, Studio models, sprites, maps, sounds, scripts, text and generic binary payloads can be stored in one package. New archives are created with `PAK > New PAK...` or `New Extended PXPK...`; `Compress entries on save (PXPK)` controls whether PXPK writers try zlib. Both readers report concrete errors for bad signatures, versions, header/directory bounds, compression methods, truncated names/data and CRC mismatches, and both writers save atomically via a temporary file. PXPK archives are mounted by the Xash3D/PrimeXT filesystem through `filesystem/pxpak.c` with normal search-path override order.
+
+Mounted package search paths: HLAM treats `.pak` and `.pxpak` files as read-only virtual game search paths. Every configured game directory automatically mounts its package files using engine-compatible priority: loose files in the directory win first, then `.pxpak` files (higher names override lower ones), then `.pak` files (higher names override lower ones). On top of that, `PAK > Mounted Packages...` (also available as a button in the PAK editor and in the asset context menu) lets you add, remove and reorder explicitly mounted packages; these follow configured game directories in list order, with the top entry taking priority. Open assets recreate their filesystem view when mounts change, and saving a PAK/PXPK from the editor refreshes mounted views from the saved file on disk. Only headers and directories are read on mount; entry payloads are read lazily. External resources such as Studio model textures/sequence groups and sounds resolve through mounted archives, and an entry required as a real file path (for example sound playback) is materialized alone on demand. Mounted archives are never edited in place: edit them in the PAK editor and save explicitly; the mounted list is stored in HLAM settings.
+
+## 6.9 Half-Life BSP Files and Map Decompilation
+
+Half-Life map files (`.bsp`) can be opened to inspect their structure. GoldSrc version 30 and Half-Life Alpha version 29 are supported; version 29 files are read as version 30, as the engine and the decompiler do, and are labelled as Alpha in the overview. Files that are not BSP data at all - for example an HTML error page that a FastDL host served in place of a download - are refused with an explanation instead of a parse error.
+
+BSP files are opened read-only. The editor shows three pages:
+
+* **Overview**: version, entity/texture/model counters, the header's table of contents (lump name, file offset, size and entry count) and the warnings the reader produced. Recoverable damage - a lump whose length is not a multiple of its structure size, unused texture slots, textures without usable mip data, data after the last lump - is reported here and does not prevent the file from being opened. An unsupported version or a lump that points outside the file is refused.
+* **Entities**: the entity lump as a tree with one entry per entity, showing its index, class name and key count. Expanding an entity lists its key/value pairs in file order.
+* **Textures**: every miptex entry with name, dimensions, mip level count and whether it is a masked (`{`) texture. Entries with a negative offset are unused slots; they keep their index so texture references stay valid.
+
+BSP textures are stored as 8-bit mip data without a palette, so Asset Manager does not decode them to images. To get the textures of a map, decompile it: the decompiler writes them into a `<map>_generated.wad` file next to the map.
+
+### 6.9.1 Decompiling a map
+
+Asset Manager bundles the Half-Life Unified SDK Map Decompiler. It is a separate program (GPL-2.0-only) that is started as a child process and converts a BSP back into a Valve 220 `.map` file that Hammer or another editor can open.
+
+* `Asset > Decompile Map...` decompiles the map that is currently open.
+* `Tools > Half-Life Map > Decompile Map...` asks for a file first and then shows the same dialog.
+* `Tools > Half-Life Map > Decompile Maps in Folder...` decompiles every `.bsp` file of a chosen directory one after another and reports the totals in the messages panel.
+* `Tools > Half-Life Map > Cancel Decompilation` stops the running batch.
+
+The dialog exposes the decompiler's options: the algorithm (`Tree` walks the BSP tree and merges brushes back together, `Face to brush` turns every visible face into a brush), whether NULL is applied to generated faces, whether origin brushes are always generated, whether brushes are merged, whether liquids are included, what generated brushes are optimized for, and which entity class name wildcards (for example `trigger_*`) should receive `AAATRIGGER`. Only the `Tree` algorithm accepts the brush options, so the dialog disables them for `Face to brush`. The program is searched next to the Asset Manager executable; an explicit path can be set in the options (Section [Map Decompiler](#87-map-decompiler)).
+
+Progress is shown line by line in the dialog and the result is summarized there and in the messages panel. Cancelling kills the process and discards an incomplete result. A decompiled map is never identical to the original: a BSP does not store the original brush layout, so brush counts, texture axes and brush entities are reconstructions. Only decompile maps you own or have permission to decompile.
 
 <div class="page"/>
 
@@ -522,6 +572,20 @@ The Auto-Detect Game Configurations wizard allows game configurations to be adde
 Set the path to the game directory, select the game executable and base game directory and the wizard will scan for mods. All mods that provide a `liblist.gam` file are detected and their name is extracted from the file.
 
 You can then select the mods you want to add as configurations, move them to the list of configurations to add and complete the process.
+
+## 8.7 Map Decompiler
+
+Configures the bundled map decompiler (Section [Half-Life BSP Files and Map Decompilation](#69-half-life-bsp-files-and-map-decompilation)).
+
+### 8.7.1 Program
+
+Path to `MapDecompilerCmdLine.dll`, or `MapDecompilerCmdLine.exe` on Windows. Leave it empty to search the bundled copy next to the Asset Manager executable and in the installed tools directory. The label below the field shows which program is used, or that none was found; without a program the decompiler actions report that it is missing.
+
+### 8.7.2 Default decompiler options
+
+The default algorithm, brush optimization and brush option states, and whether a `_generated.wad` file is written for embedded textures. These values pre-fill the decompile dialog.
+
+The destination directory is remembered from the last decompile run instead of being set here.
 
 <div class="page"/>
 

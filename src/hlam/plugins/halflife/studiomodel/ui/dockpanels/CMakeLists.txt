@@ -27,6 +27,8 @@ target_sources(HLAM
 		ModelDisplayPanel.cpp
 		ModelDisplayPanel.hpp
 		ModelDisplayPanel.ui
+		PoseParametersPanel.cpp
+		PoseParametersPanel.hpp
 		ScenePanel.cpp
 		ScenePanel.hpp
 		ScenePanel.ui

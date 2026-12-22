@@ -11,6 +11,9 @@ Half-Life Asset Manager is a model viewer for Half-Life 1. It can be used to vie
 ## Features
 
 * Opens Half-life 1 Studiomodel version 10 models
+* Opens Half-Life 1 WAD3 texture archives, previews/edits/exports textures and imports PNG/BMP/JPEG/TIFF images with palette quantization, transparency and mipmap generation
+* Opens, previews, edits, exports and creates Half-Life Sprite v2 (`.spr`) files: single frames, animated frame groups and angled groups, frame origins, intervals, palette inspection, PNG import with quantization/transparency options and metadata-preserving frame sequence export
+* Opens, browses, extracts, edits and creates Quake/GoldSrc PAK archives (`.pak`, `PACK`) and PrimeXT extended PXPK packages (`.pxpak`, zlib compression, CRC32, shader/normal-map/texture/binary asset entries); archives in game directories and explicitly mounted packages act as read-only virtual game search paths
 * Recognizes Quake 1, Xash3D, Source 1 and Nexon model formats (all `.mdl`) and supports forwarding to a compatible model viewer for them
 * Dock-based interface allows interface elements to be moved and hidden
 * Tabbed interface allows multiple models to be opened, able to open **ALL** models in a mod without slowing down

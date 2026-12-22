@@ -47,6 +47,7 @@
 #include "qt/QtLogSink.hpp"
 #include "qt/QtUtilities.hpp"
 
+#include "settings/GameConfigurationsSettings.hpp"
 #include "settings/StudioModelSettings.hpp"
 
 #include "soundsystem/SoundSystem.hpp"
@@ -125,6 +126,12 @@ StudioModelAsset::StudioModelAsset(QString&& fileName,
 
 	connect(this, &StudioModelAsset::FileNameChanged, this, &StudioModelAsset::UpdateFileSystem);
 
+	if (auto* gameConfigurations = _application->GetGameConfigurations(); gameConfigurations)
+	{
+		connect(gameConfigurations, &GameConfigurationsSettings::MountedArchivesChanged,
+			this, &StudioModelAsset::UpdateFileSystem);
+	}
+
 	connect(_application->GetApplicationSettings(), &ApplicationSettings::ResizeTexturesToPowerOf2Changed,
 		this, &StudioModelAsset::OnResizeTexturesToPowerOf2Changed);
 	connect(_application->GetApplicationSettings(), &ApplicationSettings::TextureFiltersChanged,
@@ -173,23 +180,6 @@ QWidget* StudioModelAsset::GetEditWidget()
 
 void StudioModelAsset::Save()
 {
-	if (_editableStudioModel->IsXashModel)
-	{
-		const auto action = QMessageBox::question(_application->GetMainWindow(),
-			"Possible loss of data", R"(This model was created using Xash's model compiler.
-Saving it will remove Xash-specific data.
-
-Continue?)", QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-
-		if (action != QMessageBox::Yes)
-		{
-			return;
-		}
-
-		// After saving Xash-specific data is lost so this is no longer true.
-		_editableStudioModel->IsXashModel = false;
-	}
-
 	// Once saved this is never true.
 	_editableStudioModel->HasExternalTextureFile = false;
 
@@ -542,6 +532,14 @@ void StudioModelAsset::SaveEntityToSnapshot(StateSnapshot* snapshot)
 		snapshot->SetValue(QString{"entity.blender%1"}.arg(i), QVariant::fromValue(_modelEntity->GetBlendingValue(i)));
 	}
 
+	snapshot->SetValue("entity.enableik", _modelEntity->IsIKEnabled());
+
+	for (int i = 0; i < _modelEntity->GetNumPoseParameters() && i < MAXSTUDIOPOSEPARAM; ++i)
+	{
+		snapshot->SetValue(QString{"entity.poseparam%1"}.arg(i),
+			QVariant::fromValue(_modelEntity->GetPoseParameterValue(i)));
+	}
+
 	snapshot->SetValue("entity.model.topcolor", model->TopColor);
 	snapshot->SetValue("entity.model.bottomcolor", model->BottomColor);
 }
@@ -591,6 +589,19 @@ void StudioModelAsset::LoadEntityFromSnapshot(StateSnapshot* snapshot)
 	for (int i = 0; i < STUDIO_MAX_BLENDERS; ++i)
 	{
 		_modelEntity->SetBlending(i, snapshot->Value(QString{"entity.blender%1"}.arg(i)).toFloat());
+	}
+
+	if (auto ik = snapshot->Value("entity.enableik"); ik.isValid())
+	{
+		_modelEntity->SetIKEnabled(ik.toBool());
+	}
+
+	for (int i = 0; i < _modelEntity->GetNumPoseParameters() && i < MAXSTUDIOPOSEPARAM; ++i)
+	{
+		if (auto value = snapshot->Value(QString{"entity.poseparam%1"}.arg(i)); value.isValid())
+		{
+			_modelEntity->SetPoseParameter(i, value.toFloat());
+		}
 	}
 
 	model->TopColor = snapshot->Value("entity.model.topcolor", 0).toInt();

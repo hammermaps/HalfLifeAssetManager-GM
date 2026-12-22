@@ -2,6 +2,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "utility/IOUtils.hpp"
 
@@ -44,6 +45,28 @@ public:
 	*	@brief Removes all search paths.
 	*/
 	virtual void RemoveAllSearchPaths() = 0;
+
+	/**
+	*	@brief Explicitly mounts a PAK/PXPK archive as a read-only virtual search path.
+	*	@param archivePath Path to the archive.
+	*	@return true if the archive is mounted or already mounted, false if it could not be opened.
+	*/
+	virtual bool AddArchiveSearchPath(std::string&& archivePath) = 0;
+
+	/**
+	*	@brief Removes a mounted archive search path.
+	*/
+	virtual void RemoveArchiveSearchPath(std::string_view archivePath) = 0;
+
+	/**
+	*	@brief Returns whether the given archive is currently mounted.
+	*/
+	virtual bool HasArchiveSearchPath(std::string_view archivePath) const = 0;
+
+	/**
+	*	@brief Returns mounted archive paths in search priority order.
+	*/
+	virtual std::vector<std::string> GetArchiveSearchPaths() const = 0;
 
 	/**
 	*	@brief Gets an absolute path to a file.

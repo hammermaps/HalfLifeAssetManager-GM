@@ -19,6 +19,8 @@
 #include <cstdint>
 
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
+#include <glm/gtc/packing.hpp>
 
 /*
 ==============================================================================
@@ -32,19 +34,21 @@ Studio models are position independent, so the cache manager can move them.
 enum
 {
 	MAXSTUDIOTRIANGLES = 20000,	// TODO: tune this
-	MAXSTUDIOVERTS = 2048,	// TODO: tune this
+	MAXSTUDIOVERTS = 16384,		// PrimeXT limit
 	MAXSTUDIOSEQUENCES = 2048,	// total animation sequences -- KSH incremented
-	MAXSTUDIOSKINS = 100,		// total textures
+	MAXSTUDIOSKINS = 256,		// total textures
 	MAXSTUDIOSRCBONES = 512,		// bones allowed at source movement
 	MAXSTUDIOBONES = 128,		// total bones actually used
-	MAXSTUDIOMODELS = 32,		// sub-models per model
+	MAXSTUDIOMODELS = 256,		// sub-models per model
 	MAXSTUDIOBODYPARTS = 32,
 	MAXSTUDIOGROUPS = 16,
 	MAXSTUDIOANIMATIONS = 2048,
-	MAXSTUDIOMESHES = 256,
+	MAXSTUDIOMESHES = 1024,
 	MAXSTUDIOEVENTS = 1024,
 	MAXSTUDIOPIVOTS = 256,
-	MAXSTUDIOCONTROLLERS = 8,
+	MAXSTUDIOCONTROLLERS = 32,
+	MAXSTUDIOATTACHMENTS = 64,
+	MAXSTUDIOPOSEPARAM = 24,
 	STUDIO_VERSION = 10,
 
 	/**
@@ -154,12 +158,257 @@ struct mstudioboneinfo_t
 static_assert(sizeof(mstudioboneinfo_t) == 128, "Bone info entries must be 128 bytes");
 
 /**
-*	@brief Flags stored in studiohdr_t::flags for the Xash3D extensions.
+*	@brief Flags stored in studiohdr_t::flags for the Xash3D/PrimeXT extensions.
 */
 enum
 {
+	STUDIO_HAS_BUMP = 1 << 16,		//! Load-time flag: model has bump/normal maps
+	STUDIO_STATIC_PROP = 1 << 29,	//! Hint for the engine
 	STUDIO_HAS_BONEINFO = 0x40000000,	//! Extra bone info (poseToBone) is present
 	STUDIO_HAS_BONEWEIGHTS = static_cast<int>(0x80000000u),	//! Vertices have bone weights
+};
+
+//! Procedural bone types stored in mstudioboneinfo_t::proctype.
+enum
+{
+	STUDIO_PROC_AXISINTERP = 1,
+	STUDIO_PROC_QUATINTERP = 2,
+	STUDIO_PROC_AIMATBONE = 3,
+	STUDIO_PROC_AIMATATTACH = 4,
+	STUDIO_PROC_JIGGLE = 5
+};
+
+//! Bone flags used by procedural and jiggle bones.
+enum
+{
+	BONE_ALWAYS_PROCEDURAL = 0x0001,
+	BONE_SCREEN_ALIGN_SPHERE = 0x0002,
+	BONE_SCREEN_ALIGN_CYLINDER = 0x0004,
+	BONE_JIGGLE_PROCEDURAL = 0x0008,
+	BONE_FIXED_ALIGNMENT = 0x0010
+};
+
+enum
+{
+	JIGGLE_IS_FLEXIBLE = 0x01,
+	JIGGLE_IS_RIGID = 0x02,
+	JIGGLE_HAS_YAW_CONSTRAINT = 0x04,
+	JIGGLE_HAS_PITCH_CONSTRAINT = 0x08,
+	JIGGLE_HAS_ANGLE_CONSTRAINT = 0x10,
+	JIGGLE_HAS_LENGTH_CONSTRAINT = 0x20,
+	JIGGLE_HAS_BASE_SPRING = 0x40,
+	JIGGLE_IS_BOING = 0x80
+};
+
+struct mstudioaxisinterpbone_t
+{
+	int			control;
+	int			axis;
+	glm::vec3	pos[6];
+	glm::vec4	quat[6];
+};
+
+struct mstudioquatinterpinfo_t
+{
+	float		inv_tolerance;
+	glm::vec4	trigger;
+	glm::vec3	pos;
+	glm::vec4	quat;
+};
+
+struct mstudioquatinterpbone_t
+{
+	int			control;
+	int			numtriggers;
+	int			triggerindex;
+};
+
+struct mstudioaimatbone_t
+{
+	int			parent;
+	int			aim;
+	glm::vec3	aimvector;
+	glm::vec3	upvector;
+	glm::vec3	basepos;
+};
+
+struct mstudiojigglebone_t
+{
+	int			flags;
+	float		length;
+	float		tipMass;
+	float		yawStiffness;
+	float		yawDamping;
+	float		pitchStiffness;
+	float		pitchDamping;
+	float		alongStiffness;
+	float		alongDamping;
+	float		angleLimit;
+	float		minYaw;
+	float		maxYaw;
+	float		yawFriction;
+	float		yawBounce;
+	float		minPitch;
+	float		maxPitch;
+	float		pitchFriction;
+	float		pitchBounce;
+	float		baseMass;
+	float		baseStiffness;
+	float		baseDamping;
+	float		baseMinLeft;
+	float		baseMaxLeft;
+	float		baseLeftFriction;
+	float		baseMinUp;
+	float		baseMaxUp;
+	float		baseUpFriction;
+	float		baseMinForward;
+	float		baseMaxForward;
+	float		baseForwardFriction;
+	float		boingImpactSpeed;
+	float		boingImpactAngle;
+	float		boingDampingRate;
+	float		boingFrequency;
+	float		boingAmplitude;
+};
+
+struct mstudioposeparamdesc_t
+{
+	char		name[32];
+	int			flags;
+	float		start;
+	float		end;
+	float		loop;
+};
+
+struct studiohdr2_t
+{
+	int			numposeparameters;
+	int			poseparamindex;
+	int			numikautoplaylocks;
+	int			ikautoplaylockindex;
+	int			numikchains;
+	int			ikchainindex;
+	int			keyvalueindex;
+	int			keyvaluesize;
+	int			numhitboxsets;
+	int			hitboxsetindex;
+	int			unused[6];
+};
+
+struct mstudioanimdesc_t
+{
+	char		label[32];
+	float		fps;
+	int			flags;
+	int			numframes;
+	int			nummovements;
+	int			movementindex;
+	int			numikrules;
+	int			ikruleindex;
+	int			unused[8];
+};
+
+struct mstudiomovement_t
+{
+	int			endframe;
+	int			motionflags;
+	float		v0;
+	float		v1;
+	float		angle;
+	glm::vec3	vector;
+	glm::vec3	position;
+};
+
+struct mstudioautolayer_t
+{
+	short		iSequence;
+	short		iPose;
+	int			flags;
+	float		start;
+	float		peak;
+	float		tail;
+	float		end;
+};
+
+enum
+{
+	STUDIO_AL_SPLINE = 0x0002,
+	STUDIO_AL_XFADE = 0x0004,
+	STUDIO_AL_NOBLEND = 0x0008,
+	STUDIO_AL_LOCAL = 0x0010,
+	STUDIO_AL_POSE = 0x0020
+};
+
+struct mstudioiklink_t
+{
+	int			bone;
+	glm::vec3	kneeDir;
+	glm::vec3	unused0;
+};
+
+struct mstudioikchain_t
+{
+	char		name[32];
+	int			linktype;
+	int			numlinks;
+	int			linkindex;
+};
+
+struct mstudioiklock_t
+{
+	int			chain;
+	float		flPosWeight;
+	float		flLocalQWeight;
+	int			flags;
+	int			unused[4];
+};
+
+struct mstudioikerror_t
+{
+	float		scale[6];
+	unsigned short offset[6];
+};
+
+struct mstudioikrule_t
+{
+	int			index;
+	int			type;
+	int			chain;
+	int			bone;
+	int			attachment;
+	int			slot;
+	float		height;
+	float		radius;
+	float		floor;
+	glm::vec3	pos;
+	glm::vec4	quat;
+	int			ikerrorindex;
+	int			iStart;
+	float		start;
+	float		peak;
+	float		tail;
+	float		end;
+	float		contact;
+	float		drop;
+	float		top;
+	int			unused[4];
+};
+
+enum
+{
+	IK_SELF = 1,
+	IK_WORLD = 2,
+	IK_GROUND = 3,
+	IK_RELEASE = 4,
+	IK_ATTACHMENT = 5,
+	IK_UNLATCH = 6
+};
+
+struct mstudiohitboxset_t
+{
+	char		name[32];
+	int			numhitboxes;
+	int			hitboxindex;
 };
 
 
@@ -247,6 +496,47 @@ struct mstudioseqdesc_t
 
 	int			nextseq;		// auto advancing sequences
 };
+
+// Xash3D / PrimeXT sequence description. Same size as the GoldSource layout
+// below but several fields overlap with different meanings.
+struct mstudioseqdescx_t
+{
+	char		label[32];
+	float		fps;
+	int			flags;
+	int			activity;
+	int			actweight;
+	int			numevents;
+	int			eventindex;
+	int			numframes;
+	int			weightlistindex;
+	int			iklockindex;
+	int			motiontype;
+	int			posekeyindex;
+	glm::vec3	linearmovement;
+	int			autolayerindex;
+	int			keyvalueindex;
+	glm::vec3	bbmin;
+	glm::vec3	bbmax;
+	int			numblends;
+	int			animindex;
+	int			blendtype[SequenceBlendCount];
+	float		blendstart[SequenceBlendCount];
+	float		blendend[SequenceBlendCount];
+	std::uint8_t groupsize[SequenceBlendCount];
+	std::uint8_t numautolayers;
+	std::uint8_t numiklocks;
+	int			seqgroup;
+	int			entrynode;
+	int			exitnode;
+	std::uint8_t nodeflags;
+	std::uint8_t cycleposeindex;
+	std::uint8_t fadeintime;
+	std::uint8_t fadeouttime;
+	int			animdescindex;
+};
+
+static_assert(sizeof(mstudioseqdescx_t) == 176, "PrimeXT sequence descriptions must be 176 bytes");
 
 // events
 struct mstudioevent_t
@@ -524,12 +814,44 @@ struct studiohdr_t
 	const	mstudioattachment_t* GetAttachment(const int iIndex) const { return GetAttachments() + iIndex; }
 	mstudioattachment_t* GetAttachment(const int iIndex) { return GetAttachments() + iIndex; }
 
-	//This seems to be obsolete. Probably replaced by events that reference external sounds?
+	//! Xash3D/PrimeXT: offset to studiohdr2_t (0 = none). Kept under the
+	//! legacy GoldSource field name; Xash reuses this slot for studiohdr2index.
 	int			soundtable;
 	int			soundindex;
 	int			soundgroups;
 	//! Offset to the animated texture extension block (0 = none), was "soundgroupindex".
 	int			animextindex;
+
+	const studiohdr2_t* GetStudioHdr2() const
+	{
+		return soundtable > 0 && static_cast<std::size_t>(soundtable) < static_cast<std::size_t>(length)
+			? reinterpret_cast<const studiohdr2_t*>(GetData() + soundtable)
+			: nullptr;
+	}
+
+	const mstudioposeparamdesc_t* GetPoseParameters() const
+	{
+		const auto hdr2 = GetStudioHdr2();
+		return hdr2 && hdr2->numposeparameters > 0 && hdr2->poseparamindex > 0
+			? reinterpret_cast<const mstudioposeparamdesc_t*>(GetData() + hdr2->poseparamindex)
+			: nullptr;
+	}
+
+	const mstudioikchain_t* GetIKChains() const
+	{
+		const auto hdr2 = GetStudioHdr2();
+		return hdr2 && hdr2->numikchains > 0 && hdr2->ikchainindex > 0
+			? reinterpret_cast<const mstudioikchain_t*>(GetData() + hdr2->ikchainindex)
+			: nullptr;
+	}
+
+	const mstudioiklock_t* GetIKAutoplayLocks() const
+	{
+		const auto hdr2 = GetStudioHdr2();
+		return hdr2 && hdr2->numikautoplaylocks > 0 && hdr2->ikautoplaylockindex > 0
+			? reinterpret_cast<const mstudioiklock_t*>(GetData() + hdr2->ikautoplaylockindex)
+			: nullptr;
+	}
 
 	const	mstudioanimatedtextureheader_t* GetAnimatedTextureHeader() const
 	{
@@ -568,20 +890,36 @@ struct studiohdr_t
 	std::uint8_t* GetTransition(const int iIndex) { return GetTransitions() + iIndex; }
 };
 
-// lighting options
+// lighting options (PrimeXT / Xash3D flag values)
 enum
 {
 	STUDIO_NF_FLATSHADE = 0x0001,
 	STUDIO_NF_CHROME = 0x0002,
 	STUDIO_NF_FULLBRIGHT = 0x0004,
-	STUDIO_NF_MIPMAPS = 0x0008,
-	STUDIO_NF_ALPHA = 0x0010,
+	STUDIO_NF_NOMIPS = 0x0008,			//! ignore mip-maps
+	STUDIO_NF_ALPHATOCOVERAGE = 0x0010,	//! alpha-to-coverage instead of alpha blending
 	STUDIO_NF_ADDITIVE = 0x0020,
 	STUDIO_NF_MASKED = 0x0040,
+	STUDIO_NF_NORMALMAP = 0x0080,
+	STUDIO_NF_GLOSSMAP = 0x0100,
+	STUDIO_NF_GLOSSPOWER = 0x0200,
+	STUDIO_NF_LUMA = 0x0400,
+	STUDIO_NF_SOLIDGEOM = 0x0800,		//! solid alpha-test geometry for collisions
+	STUDIO_NF_TWOSIDE = 0x1000,			//! render mesh two-sided
+
+	STUDIO_NF_NODRAW = 1 << 16,
+	STUDIO_NF_NODLIGHT = 1 << 17,
+	STUDIO_NF_NOSUNLIGHT = 1 << 18,
+
+	STUDIO_NF_HAS_ALPHA = 1 << 20,
+	STUDIO_NF_HAS_DETAIL = 1 << 21,
 
 	//! Xash3D: this texture is driven by an animated texture descriptor.
 	STUDIO_NF_ANIMATED = 0x01000000,
+	STUDIO_NF_COLORMAP = 1 << 30,
+	STUDIO_NF_UV_COORDS = 1 << 31,
 
+	STUDIO_NF_HEIGHTMAP = 0x2000,
 	STUDIO_NF_RENDER_FLAGS = STUDIO_NF_CHROME | STUDIO_NF_ADDITIVE | STUDIO_NF_MASKED | STUDIO_NF_FULLBRIGHT
 };
 
@@ -613,7 +951,17 @@ enum
 // sequence flags
 enum
 {
-	STUDIO_LOOPING = 0x0001
+	STUDIO_LOOPING = 0x0001,
+	STUDIO_DELTA = 0x0004,
+	STUDIO_AUTOPLAY = 0x0008,
+	STUDIO_POST = 0x0010,
+	STUDIO_BLENDPOSE = 0x0040,
+	STUDIO_CYCLEPOSE = 0x0080,
+	STUDIO_REALTIME = 0x0100,
+	STUDIO_LOCAL = 0x0200,
+	STUDIO_IKRULES = 0x0800,
+	STUDIO_ACTIVITY = 0x1000,
+	STUDIO_WORLD = 0x4000
 };
 
 // bone flags
@@ -635,6 +983,18 @@ enum
 
 #define RAD_TO_STUDIO		(32768.0/M_PI)
 #define STUDIO_TO_RAD		(M_PI/32768.0)
+
+// PrimeXT can store texture coordinates as IEEE half floats packed into the
+// two 16-bit triangle command fields when STUDIO_NF_UV_COORDS is set.
+inline float StudioHalfToFloat(short value)
+{
+	return glm::unpackHalf1x16(static_cast<std::uint16_t>(value));
+}
+
+inline short StudioFloatToHalf(float value)
+{
+	return static_cast<short>(glm::packHalf1x16(value));
+}
 
 /**
 *	Id for studio headers (main and texture headers)

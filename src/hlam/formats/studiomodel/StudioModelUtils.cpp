@@ -27,6 +27,8 @@ static void ValidateMemoryAddress(const StudioPtr<T>& ptr, const void* address)
 	}
 }
 
+static std::vector<std::byte> ConvertIKErrorDataToEditable(const StudioModel& studioModel, int offset, int numFrames);
+
 std::vector<std::unique_ptr<StudioBoneController>> ConvertBoneControllersToEditable(const StudioModel& studioModel)
 {
 	auto header = studioModel.GetStudioHeader();
@@ -171,17 +173,27 @@ std::vector<std::unique_ptr<StudioSequenceGroup>> ConvertSequenceGroupsToEditabl
 }
 
 std::vector<std::unique_ptr<StudioSequenceEvent>> ConvertEventsToEditable(
-	const StudioModel& studioModel, const mstudioseqdesc_t& sequence)
+	const StudioModel& studioModel, int numEvents, int eventIndex)
 {
 	auto header = studioModel.GetStudioHeader();
 
 	std::vector<std::unique_ptr<StudioSequenceEvent>> result;
 
-	result.reserve(sequence.numevents);
-
-	for (int i = 0; i < sequence.numevents; ++i)
+	if (numEvents < 0)
 	{
-		auto source = reinterpret_cast<const mstudioevent_t*>(header->GetData() + sequence.eventindex) + i;
+		throw AssetException("Invalid sequence event count");
+	}
+
+	result.reserve(numEvents);
+
+	for (int i = 0; i < numEvents; ++i)
+	{
+		if (eventIndex <= 0)
+		{
+			throw AssetException("Invalid sequence event offset");
+		}
+
+		auto source = reinterpret_cast<const mstudioevent_t*>(header->GetData() + eventIndex) + i;
 
 		ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), source);
 
@@ -228,31 +240,48 @@ std::vector<StudioSequencePivot> ConvertPivotsToEditable(
 }
 
 std::vector<std::vector<StudioAnimation>> ConvertAnimationBlendsToEditable(
-	const StudioModel& studioModel, const mstudioseqdesc_t& sequence)
+	const StudioModel& studioModel, int seqGroupIndex, int animIndex, int numBlends, int numFrames)
 {
 	auto header = studioModel.GetStudioHeader();
 
 	std::vector<std::vector<StudioAnimation>> result;
 
-	result.reserve(sequence.numblends);
+	if (numBlends <= 0)
+	{
+		return result;
+	}
 
-	auto source = studioModel.GetAnim(&sequence);
+	result.reserve(numBlends);
+
+	mstudioanim_t* source = nullptr;
+
+	if (seqGroupIndex == 0)
+	{
+		const auto seqGroup = header->GetSequenceGroup(0);
+		ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), seqGroup);
+		source = reinterpret_cast<mstudioanim_t*>(header->GetData() + seqGroup->unused2 + animIndex);
+	}
+	else
+	{
+		source = reinterpret_cast<mstudioanim_t*>(
+			reinterpret_cast<std::byte*>(studioModel.GetSeqGroupHeader(seqGroupIndex - 1)) + animIndex);
+	}
 
 	const auto validateSequenceAddress = [&](const void* address)
 	{
-		if (sequence.seqgroup == 0)
+		if (seqGroupIndex == 0)
 		{
 			ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), address);
 		}
 		else
 		{
-			ValidateMemoryAddress(studioModel.GetSeqGroupHeaderPtr(sequence.seqgroup - 1), address);
+			ValidateMemoryAddress(studioModel.GetSeqGroupHeaderPtr(seqGroupIndex - 1), address);
 		}
 	};
-	
+
 	validateSequenceAddress(source);
 
-	for (int i = 0; i < sequence.numblends; ++i)
+	for (int i = 0; i < numBlends; ++i)
 	{
 		std::vector<StudioAnimation> animations;
 
@@ -274,9 +303,9 @@ std::vector<std::vector<StudioAnimation>> ConvertAnimationBlendsToEditable(
 					validateSequenceAddress(valuesStart);
 
 					//Determine number of values
-					if (sequence.numframes > 0)
+					if (numFrames > 0)
 					{
-						for (int f = 0; f < sequence.numframes;)
+						for (int f = 0; f < numFrames;)
 						{
 							f += valuesEnd->num.total;
 
@@ -306,7 +335,7 @@ std::vector<std::vector<StudioAnimation>> ConvertAnimationBlendsToEditable(
 	return result;
 }
 
-std::vector<std::unique_ptr<StudioSequence>> ConvertSequencesToEditable(const StudioModel& studioModel, bool convertPivots)
+std::vector<std::unique_ptr<StudioSequence>> ConvertSequencesToEditable(const StudioModel& studioModel, bool isXashModel)
 {
 	auto header = studioModel.GetStudioHeader();
 
@@ -316,16 +345,235 @@ std::vector<std::unique_ptr<StudioSequence>> ConvertSequencesToEditable(const St
 
 	for (int i = 0; i < header->numseq; ++i)
 	{
-		auto source = header->GetSequence(i);
+		auto* sequenceSource = header->GetSequence(i);
+		ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), sequenceSource);
 
-		ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), source);
+		if (isXashModel)
+		{
+			const auto source = reinterpret_cast<const mstudioseqdescx_t*>(header->GetSequences()) + i;
+			ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), source);
+
+			if (source->seqgroup < 0 || (source->seqgroup != 0 && (source->seqgroup - 1) >= studioModel.GetSeqGroupCount()))
+			{
+				throw AssetException("Invalid seqgroup value");
+			}
+
+			auto events = ConvertEventsToEditable(studioModel, source->numevents, source->eventindex);
+
+			std::vector<StudioSequenceEvent*> sortedEvents;
+			sortedEvents.reserve(events.size());
+			std::transform(events.begin(), events.end(), std::back_inserter(sortedEvents), [](const auto& event)
+				{
+					return event.get();
+				}
+			);
+			SortEventsList(sortedEvents);
+
+			StudioSequence sequence{};
+			sequence.Label = source->label;
+			sequence.FPS = source->fps;
+			sequence.Flags = source->flags;
+			sequence.Activity = source->activity;
+			sequence.ActivityWeight = source->actweight;
+			sequence.Events = std::move(events);
+			sequence.SortedEvents = std::move(sortedEvents);
+			sequence.NumFrames = source->numframes;
+			sequence.MotionType = source->motiontype;
+			sequence.MotionBone = 0;
+			sequence.LinearMovement = source->linearmovement;
+			sequence.BBMin = source->bbmin;
+			sequence.BBMax = source->bbmax;
+			sequence.AnimationBlends = ConvertAnimationBlendsToEditable(
+				studioModel, source->seqgroup, source->animindex, source->numblends, source->numframes);
+			sequence.BlendData = {{
+				{source->blendtype[0], source->blendstart[0], source->blendend[0]},
+				{source->blendtype[1], source->blendstart[1], source->blendend[1]}
+			}};
+			sequence.EntryNode = source->entrynode;
+			sequence.ExitNode = source->exitnode;
+			sequence.NodeFlags = source->nodeflags;
+			sequence.NextSequence = 0;
+
+			sequence.GroupSize = {source->groupsize[0], source->groupsize[1]};
+			sequence.CyclePoseIndex = source->cycleposeindex;
+			sequence.FadeInTime = source->fadeintime;
+			sequence.FadeOutTime = source->fadeouttime;
+			sequence.PoseKeyIndex = source->posekeyindex;
+
+			if (source->weightlistindex > 0 && header->numbones > 0)
+			{
+				const auto weights = reinterpret_cast<const float*>(header->GetData() + source->weightlistindex);
+				ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), weights);
+				ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), weights + header->numbones);
+				sequence.BoneWeights.assign(weights, weights + header->numbones);
+			}
+
+			if (source->numautolayers > 0)
+			{
+				if (source->numautolayers > 64 || source->autolayerindex <= 0)
+				{
+					throw AssetException("Invalid sequence autolayer data in model");
+				}
+
+				const auto layers = reinterpret_cast<const mstudioautolayer_t*>(header->GetData() + source->autolayerindex);
+				ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), layers);
+				ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), layers + source->numautolayers);
+
+				sequence.AutoLayers.reserve(source->numautolayers);
+				for (int layer = 0; layer < source->numautolayers; ++layer)
+				{
+					sequence.AutoLayers.push_back(StudioAutoLayer{
+						layers[layer].iSequence,
+						layers[layer].iPose,
+						layers[layer].flags,
+						layers[layer].start,
+						layers[layer].peak,
+						layers[layer].tail,
+						layers[layer].end
+					});
+				}
+			}
+
+			if (source->numiklocks > 0)
+			{
+				if (source->numiklocks > 64 || source->iklockindex <= 0)
+				{
+					throw AssetException("Invalid sequence IK lock data in model");
+				}
+
+				const auto locks = reinterpret_cast<const mstudioiklock_t*>(header->GetData() + source->iklockindex);
+				ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), locks);
+				ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), locks + source->numiklocks);
+
+				sequence.IKLocks.reserve(source->numiklocks);
+				for (int lock = 0; lock < source->numiklocks; ++lock)
+				{
+					sequence.IKLocks.push_back(StudioIKLock{
+						locks[lock].chain,
+						locks[lock].flPosWeight,
+						locks[lock].flLocalQWeight,
+						locks[lock].flags
+					});
+				}
+			}
+
+			if (source->posekeyindex > 0 && (source->groupsize[0] > 0 || source->groupsize[1] > 0))
+			{
+				const int poseKeyCount = source->groupsize[0] + source->groupsize[1];
+				const auto poseKeys = reinterpret_cast<const float*>(header->GetData() + source->posekeyindex);
+				ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), poseKeys);
+				ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), poseKeys + poseKeyCount);
+				sequence.PoseKeys.assign(poseKeys, poseKeys + poseKeyCount);
+			}
+
+			if (source->keyvalueindex > 0)
+			{
+				const std::size_t start = static_cast<std::size_t>(source->keyvalueindex);
+				const auto& headerPtr = studioModel.GetStudioHeaderPtr();
+
+				if (start >= headerPtr.SizeInBytes)
+				{
+					throw AssetException("Invalid sequence key-value offset in model");
+				}
+
+				const std::size_t maxLength = std::min<std::size_t>(headerPtr.SizeInBytes - start, 65536);
+				const auto* data = header->GetData() + start;
+				std::size_t length = 0;
+
+				while (length < maxLength && data[length] != std::byte{0})
+				{
+					++length;
+				}
+
+				if (length < maxLength)
+				{
+					++length; // include the null terminator
+				}
+
+				sequence.KeyValues.assign(data, data + length);
+			}
+
+			if (source->animdescindex > 0 && source->numblends > 0)
+			{
+				if (source->numblends > 64)
+				{
+					throw AssetException("Invalid sequence animation count in model");
+				}
+
+				const auto animDescs = reinterpret_cast<const mstudioanimdesc_t*>(header->GetData() + source->animdescindex);
+				ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), animDescs);
+				ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), animDescs + source->numblends);
+
+				sequence.AnimationDescs.reserve(source->numblends);
+				for (int blend = 0; blend < source->numblends; ++blend)
+				{
+					StudioAnimationDesc desc{};
+					desc.Label = animDescs[blend].label;
+					desc.FPS = animDescs[blend].fps;
+					desc.Flags = animDescs[blend].flags;
+					desc.NumFrames = animDescs[blend].numframes;
+					desc.NumMovements = animDescs[blend].nummovements;
+					desc.NumIKRules = animDescs[blend].numikrules;
+
+					if (animDescs[blend].nummovements > 0)
+					{
+						if (animDescs[blend].nummovements > 256 || animDescs[blend].movementindex <= 0)
+						{
+							throw AssetException("Invalid animation movement data in model");
+						}
+
+						const auto movements = reinterpret_cast<const mstudiomovement_t*>(
+							header->GetData() + animDescs[blend].movementindex);
+						ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), movements);
+						ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), movements + animDescs[blend].nummovements);
+						desc.Movements.assign(movements, movements + animDescs[blend].nummovements);
+					}
+
+					if (animDescs[blend].numikrules > 0)
+					{
+						if (animDescs[blend].numikrules > 64 || animDescs[blend].ikruleindex <= 0)
+						{
+							throw AssetException("Invalid animation IK rule data in model");
+						}
+
+						const auto rules = reinterpret_cast<const mstudioikrule_t*>(
+							header->GetData() + animDescs[blend].ikruleindex);
+						ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), rules);
+						ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), rules + animDescs[blend].numikrules);
+
+						desc.IKRules.reserve(animDescs[blend].numikrules);
+						for (int rule = 0; rule < animDescs[blend].numikrules; ++rule)
+						{
+							StudioIKRule stored{};
+							stored.Rule = rules[rule];
+							stored.Rule.ikerrorindex = 0;
+
+							if (rules[rule].ikerrorindex > 0)
+							{
+								stored.ErrorData = ConvertIKErrorDataToEditable(
+									studioModel, rules[rule].ikerrorindex, animDescs[blend].numframes);
+							}
+
+							desc.IKRules.push_back(std::move(stored));
+						}
+					}
+
+					sequence.AnimationDescs.push_back(std::move(desc));
+				}
+			}
+
+			result.push_back(std::make_unique<StudioSequence>(std::move(sequence)));
+			continue;
+		}
+
+		auto source = sequenceSource;
 
 		if (source->seqgroup < 0 || (source->seqgroup != 0 && (source->seqgroup - 1) >= studioModel.GetSeqGroupCount()))
 		{
 			throw AssetException("Invalid seqgroup value");
 		}
 
-		auto events = ConvertEventsToEditable(studioModel, *source);
+		auto events = ConvertEventsToEditable(studioModel, source->numevents, source->eventindex);
 
 		std::vector<StudioSequenceEvent*> sortedEvents;
 
@@ -349,13 +597,13 @@ std::vector<std::unique_ptr<StudioSequence>> ConvertSequencesToEditable(const St
 			std::move(events),
 			std::move(sortedEvents),
 			source->numframes,
-			convertPivots ? ConvertPivotsToEditable(studioModel, *source) : std::vector<studiomdl::StudioSequencePivot>{},
+			ConvertPivotsToEditable(studioModel, *source),
 			source->motiontype,
 			source->motionbone,
 			source->linearmovement,
 			source->bbmin,
 			source->bbmax,
-			ConvertAnimationBlendsToEditable(studioModel, *source),
+			ConvertAnimationBlendsToEditable(studioModel, source->seqgroup, source->animindex, source->numblends, source->numframes),
 			{
 				{
 					{
@@ -766,15 +1014,29 @@ std::vector<std::vector<std::uint8_t>> ConvertTransitionsToEditable(const Studio
 	return result;
 }
 
+static glm::quat QuatFromEngine(const float* values)
+{
+	// Engine quaternions store x, y, z, w; glm stores w, x, y, z.
+	return glm::quat{values[3], values[0], values[1], values[2]};
+}
+
+static void QuatToEngine(const glm::quat& quat, float* values)
+{
+	values[0] = quat.x;
+	values[1] = quat.y;
+	values[2] = quat.z;
+	values[3] = quat.w;
+}
+
 /**
-*	@brief Reads the extended bone info block (poseToBone) stored right after the
-*	bone array when the header carries StudioHasBoneInfo.
+*	@brief Reads the extended bone info block stored right after the bone array
+*	when the header carries StudioHasBoneInfo.
 */
-std::vector<std::array<float, 12>> ConvertBoneInfoToEditable(const StudioModel& studioModel)
+std::vector<StudioBoneInfo> ConvertBoneInfoToEditable(const StudioModel& studioModel)
 {
 	auto header = studioModel.GetStudioHeader();
 
-	std::vector<std::array<float, 12>> result;
+	std::vector<StudioBoneInfo> result;
 
 	if (!(header->flags & STUDIO_HAS_BONEINFO) || header->numbones <= 0)
 	{
@@ -788,18 +1050,368 @@ std::vector<std::array<float, 12>> ConvertBoneInfoToEditable(const StudioModel& 
 	ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), boneInfo);
 	ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), boneInfo + header->numbones);
 
+	const auto& headerPtr = studioModel.GetStudioHeaderPtr();
+	const std::size_t headerSize = headerPtr.SizeInBytes;
+
+	auto validateBlock = [&](int blockOffset, std::size_t blockSize)
+	{
+		if (blockOffset <= 0 || static_cast<std::size_t>(blockOffset) >= headerSize
+			|| blockSize > headerSize - static_cast<std::size_t>(blockOffset))
+		{
+			throw AssetException("Invalid procedural bone data offset in model");
+		}
+	};
+
 	result.reserve(header->numbones);
 
 	for (int i = 0; i < header->numbones; ++i)
 	{
-		std::array<float, 12> poseToBone{};
+		StudioBoneInfo data{};
 
-		std::memcpy(poseToBone.data(), boneInfo[i].poseToBone, sizeof(boneInfo[i].poseToBone));
+		std::memcpy(data.PoseToBone.data(), boneInfo[i].poseToBone, sizeof(boneInfo[i].poseToBone));
 
-		result.push_back(poseToBone);
+		{
+			const float values[4]
+			{
+				boneInfo[i].qAlignment[0],
+				boneInfo[i].qAlignment[1],
+				boneInfo[i].qAlignment[2],
+				boneInfo[i].qAlignment[3]
+			};
+			data.Alignment = QuatFromEngine(values);
+		}
+
+		data.ProcType = boneInfo[i].proctype;
+
+		{
+			const float values[4]
+			{
+				boneInfo[i].quat[0],
+				boneInfo[i].quat[1],
+				boneInfo[i].quat[2],
+				boneInfo[i].quat[3]
+			};
+			data.AlignedQuat = QuatFromEngine(values);
+		}
+
+		std::memcpy(data.Reserved.data(), boneInfo[i].reserved, sizeof(boneInfo[i].reserved));
+
+		data.Procedural.Type = data.ProcType;
+
+		if (boneInfo[i].procindex > 0 && boneInfo[i].proctype > 0)
+		{
+			const int procOffset = boneInfo[i].procindex;
+
+			switch (boneInfo[i].proctype)
+			{
+			case STUDIO_PROC_AXISINTERP:
+			{
+				validateBlock(procOffset, sizeof(mstudioaxisinterpbone_t));
+				const auto source = reinterpret_cast<const mstudioaxisinterpbone_t*>(header->GetData() + procOffset);
+				data.Procedural.AxisInterp = std::make_unique<mstudioaxisinterpbone_t>(*source);
+				break;
+			}
+
+			case STUDIO_PROC_QUATINTERP:
+			{
+				validateBlock(procOffset, sizeof(mstudioquatinterpbone_t));
+				const auto source = reinterpret_cast<const mstudioquatinterpbone_t*>(header->GetData() + procOffset);
+				data.Procedural.QuatInterp = std::make_unique<mstudioquatinterpbone_t>(*source);
+
+				if (source->numtriggers < 0 || source->numtriggers > 1024)
+				{
+					throw AssetException("Invalid procedural bone trigger count in model");
+				}
+
+				if (source->numtriggers > 0)
+				{
+					validateBlock(source->triggerindex, sizeof(mstudioquatinterpinfo_t) * source->numtriggers);
+					const auto triggers = reinterpret_cast<const mstudioquatinterpinfo_t*>(header->GetData() + source->triggerindex);
+					data.Procedural.QuatTriggers.assign(triggers, triggers + source->numtriggers);
+				}
+
+				break;
+			}
+
+			case STUDIO_PROC_AIMATBONE:
+			case STUDIO_PROC_AIMATATTACH:
+			{
+				validateBlock(procOffset, sizeof(mstudioaimatbone_t));
+				const auto source = reinterpret_cast<const mstudioaimatbone_t*>(header->GetData() + procOffset);
+				data.Procedural.AimAt = std::make_unique<mstudioaimatbone_t>(*source);
+				break;
+			}
+
+			case STUDIO_PROC_JIGGLE:
+			{
+				validateBlock(procOffset, sizeof(mstudiojigglebone_t));
+				const auto source = reinterpret_cast<const mstudiojigglebone_t*>(header->GetData() + procOffset);
+				data.Procedural.Jiggle = std::make_unique<mstudiojigglebone_t>(*source);
+				break;
+			}
+
+			default:
+				break;
+			}
+		}
+
+		result.push_back(std::move(data));
 	}
 
 	return result;
+}
+
+std::vector<StudioPoseParameter> ConvertPoseParametersToEditable(const StudioModel& studioModel)
+{
+	auto header = studioModel.GetStudioHeader();
+	const auto hdr2 = header->GetStudioHdr2();
+
+	std::vector<StudioPoseParameter> result;
+
+	if (!hdr2 || hdr2->numposeparameters <= 0)
+	{
+		return result;
+	}
+
+	if (hdr2->numposeparameters > 256)
+	{
+		throw AssetException("Invalid pose parameter count in model");
+	}
+
+	const auto source = header->GetPoseParameters();
+
+	if (!source)
+	{
+		return result;
+	}
+
+	ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), source);
+	ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), source + hdr2->numposeparameters);
+
+	result.reserve(hdr2->numposeparameters);
+
+	for (int i = 0; i < hdr2->numposeparameters; ++i)
+	{
+		result.push_back(StudioPoseParameter{
+			source[i].name,
+			source[i].flags,
+			source[i].start,
+			source[i].end,
+			source[i].loop
+		});
+	}
+
+	return result;
+}
+
+std::vector<StudioIKChain> ConvertIKChainsToEditable(const StudioModel& studioModel)
+{
+	auto header = studioModel.GetStudioHeader();
+	const auto hdr2 = header->GetStudioHdr2();
+
+	std::vector<StudioIKChain> result;
+
+	if (!hdr2 || hdr2->numikchains <= 0)
+	{
+		return result;
+	}
+
+	if (hdr2->numikchains > 256)
+	{
+		throw AssetException("Invalid IK chain count in model");
+	}
+
+	const auto chains = header->GetIKChains();
+
+	if (!chains)
+	{
+		return result;
+	}
+
+	ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), chains);
+	ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), chains + hdr2->numikchains);
+
+	result.reserve(hdr2->numikchains);
+
+	for (int i = 0; i < hdr2->numikchains; ++i)
+	{
+		StudioIKChain chain{chains[i].name, chains[i].linktype, {}};
+
+		if (chains[i].numlinks < 0 || chains[i].numlinks > 64)
+		{
+			throw AssetException("Invalid IK chain link count in model");
+		}
+
+		if (chains[i].numlinks > 0)
+		{
+			if (chains[i].linkindex <= 0)
+			{
+				throw AssetException("Invalid IK chain link offset in model");
+			}
+
+			const auto links = reinterpret_cast<const mstudioiklink_t*>(header->GetData() + chains[i].linkindex);
+			ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), links);
+			ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), links + chains[i].numlinks);
+
+			chain.Links.reserve(chains[i].numlinks);
+
+			for (int j = 0; j < chains[i].numlinks; ++j)
+			{
+				chain.Links.push_back(StudioIKChainLink{links[j].bone, links[j].kneeDir});
+			}
+		}
+
+		result.push_back(std::move(chain));
+	}
+
+	return result;
+}
+
+std::vector<StudioIKLock> ConvertIKAutoplayLocksToEditable(const StudioModel& studioModel)
+{
+	auto header = studioModel.GetStudioHeader();
+	const auto hdr2 = header->GetStudioHdr2();
+
+	std::vector<StudioIKLock> result;
+
+	if (!hdr2 || hdr2->numikautoplaylocks <= 0)
+	{
+		return result;
+	}
+
+	if (hdr2->numikautoplaylocks > 256)
+	{
+		throw AssetException("Invalid IK autoplay lock count in model");
+	}
+
+	const auto locks = header->GetIKAutoplayLocks();
+
+	if (!locks)
+	{
+		return result;
+	}
+
+	ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), locks);
+	ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), locks + hdr2->numikautoplaylocks);
+
+	result.reserve(hdr2->numikautoplaylocks);
+
+	for (int i = 0; i < hdr2->numikautoplaylocks; ++i)
+	{
+		result.push_back(StudioIKLock{
+			locks[i].chain,
+			locks[i].flPosWeight,
+			locks[i].flLocalQWeight,
+			locks[i].flags
+		});
+	}
+
+	return result;
+}
+
+static std::vector<std::byte> ConvertIKErrorDataToEditable(const StudioModel& studioModel, int offset, int numFrames)
+{
+	auto header = studioModel.GetStudioHeader();
+	const auto& headerPtr = studioModel.GetStudioHeaderPtr();
+	const std::size_t headerSize = headerPtr.SizeInBytes;
+
+	if (offset <= 0 || static_cast<std::size_t>(offset) >= headerSize)
+	{
+		return {};
+	}
+
+	if (sizeof(mstudioikerror_t) > headerSize - static_cast<std::size_t>(offset))
+	{
+		throw AssetException("Invalid IK error block in model");
+	}
+
+	mstudioikerror_t errorHeader{};
+	std::memcpy(&errorHeader, header->GetData() + offset, sizeof(errorHeader));
+
+	std::size_t blockEnd = offset + sizeof(mstudioikerror_t);
+	const int trackedFrames = std::max(1, numFrames);
+
+	for (int axis = 0; axis < 6; ++axis)
+	{
+		if (errorHeader.offset[axis] == 0)
+		{
+			continue;
+		}
+
+		const std::size_t axisOffset =
+			static_cast<std::size_t>(offset) + static_cast<std::size_t>(errorHeader.offset[axis]);
+
+		if (axisOffset >= headerSize)
+		{
+			throw AssetException("Invalid IK error axis offset in model");
+		}
+
+		auto values = reinterpret_cast<const mstudioanimvalue_t*>(header->GetData() + axisOffset);
+		auto end = values;
+
+		const auto validateEnd = [&](const mstudioanimvalue_t* ptr)
+		{
+			if (reinterpret_cast<const std::byte*>(ptr) < header->GetData()
+				|| reinterpret_cast<const std::byte*>(ptr) > header->GetData() + headerSize)
+			{
+				throw AssetException("Invalid IK error data in model");
+			}
+		};
+
+		validateEnd(values);
+
+		int frame = 0;
+		int iterations = 0;
+
+		while (frame < trackedFrames && iterations < 4096)
+		{
+			if (end->num.total == 0)
+			{
+				break;
+			}
+
+			frame += end->num.total;
+			end += 1 + end->num.valid;
+			validateEnd(end);
+			++iterations;
+		}
+
+		const std::size_t endOffset = reinterpret_cast<const std::byte*>(end) - header->GetData();
+
+		if (endOffset > blockEnd)
+		{
+			blockEnd = endOffset;
+		}
+	}
+
+	if (blockEnd > headerSize)
+	{
+		throw AssetException("Invalid IK error block size in model");
+	}
+
+	return {header->GetData() + offset, header->GetData() + blockEnd};
+}
+
+std::vector<std::byte> ConvertKeyValuesToEditable(const StudioModel& studioModel)
+{
+	auto header = studioModel.GetStudioHeader();
+	const auto hdr2 = header->GetStudioHdr2();
+
+	if (!hdr2 || hdr2->keyvaluesize <= 0 || hdr2->keyvalueindex <= 0)
+	{
+		return {};
+	}
+
+	if (hdr2->keyvaluesize > 1024 * 1024)
+	{
+		throw AssetException("Invalid key-value block size in model");
+	}
+
+	const auto data = header->GetData() + hdr2->keyvalueindex;
+	ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), data);
+	ValidateMemoryAddress(studioModel.GetStudioHeaderPtr(), data + hdr2->keyvaluesize);
+
+	return {data, data + hdr2->keyvaluesize};
 }
 
 /**
@@ -903,7 +1515,7 @@ EditableStudioModel ConvertToEditable(const StudioModel& studioModel)
 	result.Bones = ConvertBonesToEditable(studioModel, result.BoneControllers);
 	result.Hitboxes = ConvertHitboxesToEditable(studioModel, result.Bones);
 	result.SequenceGroups = ConvertSequenceGroupsToEditable(studioModel);
-	result.Sequences = ConvertSequencesToEditable(studioModel, !isXashModel);
+	result.Sequences = ConvertSequencesToEditable(studioModel, isXashModel);
 	result.Attachments = ConvertAttachmentsToEditable(studioModel, result.Bones);
 	result.Bodyparts = ConvertBodypartsToEditable(studioModel, result.Bones);
 
@@ -912,9 +1524,14 @@ EditableStudioModel ConvertToEditable(const StudioModel& studioModel)
 
 	result.Transitions = ConvertTransitionsToEditable(studioModel);
 
-	// Xash3D extensions.
+	// Xash3D / PrimeXT extensions.
 	result.HasBoneWeights = (header->flags & STUDIO_HAS_BONEWEIGHTS) != 0;
-	result.BoneInfoPoseToBone = ConvertBoneInfoToEditable(studioModel);
+	result.HasBoneInfo = (header->flags & STUDIO_HAS_BONEINFO) != 0;
+	result.BoneInfo = ConvertBoneInfoToEditable(studioModel);
+	result.PoseParameters = ConvertPoseParametersToEditable(studioModel);
+	result.IKChains = ConvertIKChainsToEditable(studioModel);
+	result.IKAutoplayLocks = ConvertIKAutoplayLocksToEditable(studioModel);
+	result.KeyValues = ConvertKeyValuesToEditable(studioModel);
 	result.AnimatedTextures = ConvertAnimatedTexturesToEditable(studioModel);
 
 	result.HasExternalTextureFile = studioModel.HasSeparateTextureHeader();
@@ -1003,28 +1620,119 @@ void ConvertBonesFromEditable(const EditableStudioModel& studioModel, studiohdr_
 			}
 		}
 
-		// Xash3D stores the extended bone info immediately after the bone array.
-		if (studioModel.HasBoneWeights)
+		// Xash3D/PrimeXT stores the extended bone info immediately after the
+		// bone array.
+		if (studioModel.HasBoneInfo || studioModel.HasBoneWeights || !studioModel.BoneInfo.empty())
 		{
-			auto boneInfo = AllocateBufferArray<mstudioboneinfo_t>(buffer, studioModel.Bones.size());
+			const std::size_t boneInfoOffset = buffer.size();
+
+			AllocateBufferArray<mstudioboneinfo_t>(buffer, studioModel.Bones.size());
+
+			std::vector<mstudioboneinfo_t> boneInfo(studioModel.Bones.size());
 
 			for (int i = 0; i < header.numbones; ++i)
 			{
-				boneInfo[i] = mstudioboneinfo_t{};
+				auto& dest = boneInfo[i];
+				dest = mstudioboneinfo_t{};
 
-				if (static_cast<std::size_t>(i) < studioModel.BoneInfoPoseToBone.size())
+				const bool hasSource = static_cast<std::size_t>(i) < studioModel.BoneInfo.size();
+				const StudioBoneInfo* sourceInfo = hasSource ? &studioModel.BoneInfo[i] : nullptr;
+
+				if (sourceInfo)
 				{
-					std::memcpy(boneInfo[i].poseToBone, studioModel.BoneInfoPoseToBone[i].data(),
-						sizeof(boneInfo[i].poseToBone));
+					std::memcpy(dest.poseToBone, sourceInfo->PoseToBone.data(), sizeof(dest.poseToBone));
+					QuatToEngine(sourceInfo->Alignment, dest.qAlignment);
+					dest.proctype = sourceInfo->ProcType;
+					QuatToEngine(sourceInfo->AlignedQuat, dest.quat);
+					std::memcpy(dest.reserved, sourceInfo->Reserved.data(), sizeof(dest.reserved));
 				}
 				else
 				{
 					// Missing data: identity inverse bind pose.
-					boneInfo[i].poseToBone[0][0] = 1.0f;
-					boneInfo[i].poseToBone[1][1] = 1.0f;
-					boneInfo[i].poseToBone[2][2] = 1.0f;
+					dest.poseToBone[0][0] = 1.0f;
+					dest.poseToBone[1][1] = 1.0f;
+					dest.poseToBone[2][2] = 1.0f;
+					dest.qAlignment[3] = 1.0f;
+					dest.quat[3] = 1.0f;
+				}
+
+				if (sourceInfo && sourceInfo->Procedural.Type > 0)
+				{
+					const auto& proc = sourceInfo->Procedural;
+
+					switch (proc.Type)
+					{
+					case STUDIO_PROC_AXISINTERP:
+					{
+						if (proc.AxisInterp)
+						{
+							const std::size_t offset = buffer.size();
+							auto block = AllocateBufferArray<mstudioaxisinterpbone_t>(buffer, 1);
+							*block = *proc.AxisInterp;
+							dest.procindex = static_cast<int>(offset);
+							dest.proctype = proc.Type;
+						}
+						break;
+					}
+
+					case STUDIO_PROC_QUATINTERP:
+					{
+						if (proc.QuatInterp)
+						{
+							std::size_t triggerOffset = 0;
+
+							if (!proc.QuatTriggers.empty())
+							{
+								triggerOffset = buffer.size();
+								auto triggers = AllocateBufferArray<mstudioquatinterpinfo_t>(buffer, proc.QuatTriggers.size());
+								std::memcpy(triggers, proc.QuatTriggers.data(), sizeof(mstudioquatinterpinfo_t) * proc.QuatTriggers.size());
+							}
+
+							const std::size_t offset = buffer.size();
+							auto block = AllocateBufferArray<mstudioquatinterpbone_t>(buffer, 1);
+							*block = *proc.QuatInterp;
+							block->numtriggers = static_cast<int>(proc.QuatTriggers.size());
+							block->triggerindex = static_cast<int>(triggerOffset);
+							dest.procindex = static_cast<int>(offset);
+							dest.proctype = proc.Type;
+						}
+						break;
+					}
+
+					case STUDIO_PROC_AIMATBONE:
+					case STUDIO_PROC_AIMATATTACH:
+					{
+						if (proc.AimAt)
+						{
+							const std::size_t offset = buffer.size();
+							auto block = AllocateBufferArray<mstudioaimatbone_t>(buffer, 1);
+							*block = *proc.AimAt;
+							dest.procindex = static_cast<int>(offset);
+							dest.proctype = proc.Type;
+						}
+						break;
+					}
+
+					case STUDIO_PROC_JIGGLE:
+					{
+						if (proc.Jiggle)
+						{
+							const std::size_t offset = buffer.size();
+							auto block = AllocateBufferArray<mstudiojigglebone_t>(buffer, 1);
+							*block = *proc.Jiggle;
+							dest.procindex = static_cast<int>(offset);
+							dest.proctype = proc.Type;
+						}
+						break;
+					}
+
+					default:
+						break;
+					}
 				}
 			}
+
+			std::memcpy(buffer.data() + boneInfoOffset, boneInfo.data(), boneInfo.size() * sizeof(mstudioboneinfo_t));
 
 			header.flags |= STUDIO_HAS_BONEINFO;
 		}
@@ -1155,9 +1863,213 @@ std::vector<std::size_t> ConvertAnimationsFromEditable(const EditableStudioModel
 	return sequenceAnimationIndices;
 }
 
+void ConvertSequencesXashFromEditable(const EditableStudioModel& studioModel,
+	const std::vector<std::size_t>& sequenceAnimationIndices,
+	studiohdr_t& header, std::vector<std::byte>& buffer)
+{
+	header.numseq = studioModel.Sequences.size();
+	header.seqindex = buffer.size();
+
+	AllocateBufferArray<mstudioseqdescx_t>(buffer, header.numseq);
+
+	std::vector<mstudioseqdescx_t> sequences;
+	sequences.reserve(header.numseq);
+
+	for (int i = 0; i < header.numseq; ++i)
+	{
+		const auto& source = *studioModel.Sequences[i];
+
+		mstudioseqdescx_t dest{};
+		std::memset(&dest, 0, sizeof(dest));
+
+		UTIL_CopyString(dest.label, source.Label.c_str());
+		dest.numframes = source.NumFrames;
+		dest.fps = source.FPS;
+		dest.flags = source.Flags;
+		dest.activity = source.Activity;
+		dest.actweight = source.ActivityWeight;
+
+		dest.numblends = source.AnimationBlends.size();
+		for (std::size_t b = 0; b < SequenceBlendCount; ++b)
+		{
+			const auto& sourceBlend = source.BlendData[b];
+			dest.blendtype[b] = sourceBlend.Type;
+			dest.blendstart[b] = sourceBlend.Start;
+			dest.blendend[b] = sourceBlend.End;
+			dest.groupsize[b] = source.GroupSize[b];
+		}
+
+		dest.motiontype = source.MotionType;
+		dest.linearmovement = source.LinearMovement;
+
+		dest.bbmin = source.BBMin;
+		dest.bbmax = source.BBMax;
+
+		dest.numautolayers = static_cast<std::uint8_t>(std::min<std::size_t>(source.AutoLayers.size(), 255));
+		dest.numiklocks = static_cast<std::uint8_t>(std::min<std::size_t>(source.IKLocks.size(), 255));
+		dest.cycleposeindex = static_cast<std::uint8_t>(source.CyclePoseIndex);
+		dest.fadeintime = static_cast<std::uint8_t>(source.FadeInTime);
+		dest.fadeouttime = static_cast<std::uint8_t>(source.FadeOutTime);
+
+		dest.seqgroup = 0;
+		dest.entrynode = source.EntryNode;
+		dest.exitnode = source.ExitNode;
+		dest.nodeflags = static_cast<std::uint8_t>(source.NodeFlags);
+		dest.animindex = sequenceAnimationIndices[i];
+
+		{
+			dest.eventindex = buffer.size();
+			dest.numevents = source.SortedEvents.size();
+
+			auto events = AllocateBufferArray<mstudioevent_t>(buffer, source.SortedEvents.size());
+			for (std::size_t e = 0; e < source.SortedEvents.size(); ++e)
+			{
+				const auto& sourceEvent = *source.SortedEvents[e];
+				auto& destEvent = events[e];
+				destEvent.frame = sourceEvent.Frame;
+				destEvent.event = sourceEvent.EventId;
+				destEvent.type = sourceEvent.Type;
+				UTIL_CopyString(destEvent.options, sourceEvent.Options.c_str());
+			}
+			AlignBuffer(buffer);
+		}
+
+		if (!source.BoneWeights.empty() && header.numbones > 0)
+		{
+			dest.weightlistindex = buffer.size();
+			auto weights = AllocateBufferArray<float>(buffer, header.numbones);
+			for (int b = 0; b < header.numbones; ++b)
+			{
+				weights[b] = static_cast<std::size_t>(b) < source.BoneWeights.size()
+					? source.BoneWeights[b]
+					: 1.0f;
+			}
+			AlignBuffer(buffer);
+		}
+
+		if (!source.AutoLayers.empty())
+		{
+			dest.autolayerindex = buffer.size();
+			auto layers = AllocateBufferArray<mstudioautolayer_t>(buffer, source.AutoLayers.size());
+			for (std::size_t l = 0; l < source.AutoLayers.size(); ++l)
+			{
+				const auto& layer = source.AutoLayers[l];
+				layers[l].iSequence = static_cast<short>(layer.Sequence);
+				layers[l].iPose = static_cast<short>(layer.Pose);
+				layers[l].flags = layer.Flags;
+				layers[l].start = layer.Start;
+				layers[l].peak = layer.Peak;
+				layers[l].tail = layer.Tail;
+				layers[l].end = layer.End;
+			}
+			AlignBuffer(buffer);
+		}
+
+		if (!source.IKLocks.empty())
+		{
+			dest.iklockindex = buffer.size();
+			auto locks = AllocateBufferArray<mstudioiklock_t>(buffer, source.IKLocks.size());
+			for (std::size_t l = 0; l < source.IKLocks.size(); ++l)
+			{
+				const auto& lock = source.IKLocks[l];
+				locks[l] = mstudioiklock_t{};
+				locks[l].chain = lock.Chain;
+				locks[l].flPosWeight = lock.PositionWeight;
+				locks[l].flLocalQWeight = lock.LocalQuatWeight;
+				locks[l].flags = lock.Flags;
+			}
+			AlignBuffer(buffer);
+		}
+
+		if (!source.PoseKeys.empty())
+		{
+			dest.posekeyindex = buffer.size();
+			auto poseKeys = AllocateBufferArray<float>(buffer, source.PoseKeys.size());
+			std::memcpy(poseKeys, source.PoseKeys.data(), source.PoseKeys.size() * sizeof(float));
+			AlignBuffer(buffer);
+		}
+
+		if (!source.KeyValues.empty())
+		{
+			dest.keyvalueindex = buffer.size();
+			auto keyValues = AllocateBufferArray<std::byte>(buffer, source.KeyValues.size());
+			std::memcpy(keyValues, source.KeyValues.data(), source.KeyValues.size());
+			AlignBuffer(buffer);
+		}
+
+		if (!source.AnimationDescs.empty())
+		{
+			std::vector<mstudioanimdesc_t> descs(source.AnimationDescs.size());
+
+			for (std::size_t d = 0; d < source.AnimationDescs.size(); ++d)
+			{
+				const auto& desc = source.AnimationDescs[d];
+				auto& destDesc = descs[d];
+				destDesc = mstudioanimdesc_t{};
+				UTIL_CopyString(destDesc.label, desc.Label.c_str());
+				destDesc.fps = desc.FPS;
+				destDesc.flags = desc.Flags;
+				destDesc.numframes = desc.NumFrames;
+
+				if (!desc.Movements.empty())
+				{
+					destDesc.nummovements = static_cast<int>(desc.Movements.size());
+					destDesc.movementindex = static_cast<int>(buffer.size());
+					auto movements = AllocateBufferArray<mstudiomovement_t>(buffer, desc.Movements.size());
+					std::memcpy(movements, desc.Movements.data(), sizeof(mstudiomovement_t) * desc.Movements.size());
+					AlignBuffer(buffer);
+				}
+
+				if (!desc.IKRules.empty())
+				{
+					std::vector<mstudioikrule_t> rules;
+					rules.reserve(desc.IKRules.size());
+
+					for (const auto& sourceRule : desc.IKRules)
+					{
+						mstudioikrule_t rule = sourceRule.Rule;
+						rule.ikerrorindex = 0;
+
+						if (!sourceRule.ErrorData.empty())
+						{
+							rule.ikerrorindex = static_cast<int>(buffer.size());
+							auto errorData = AllocateBufferArray<std::byte>(buffer, sourceRule.ErrorData.size());
+							std::memcpy(errorData, sourceRule.ErrorData.data(), sourceRule.ErrorData.size());
+							AlignBuffer(buffer);
+						}
+
+						rules.push_back(rule);
+					}
+
+					destDesc.numikrules = static_cast<int>(rules.size());
+					destDesc.ikruleindex = static_cast<int>(buffer.size());
+					auto destRules = AllocateBufferArray<mstudioikrule_t>(buffer, rules.size());
+					std::memcpy(destRules, rules.data(), sizeof(mstudioikrule_t) * rules.size());
+					AlignBuffer(buffer);
+				}
+			}
+
+			dest.animdescindex = buffer.size();
+			auto descsBuffer = AllocateBufferArray<mstudioanimdesc_t>(buffer, descs.size());
+			std::memcpy(descsBuffer, descs.data(), sizeof(mstudioanimdesc_t) * descs.size());
+			AlignBuffer(buffer);
+		}
+
+		sequences.push_back(dest);
+	}
+
+	std::memcpy(buffer.data() + header.seqindex, sequences.data(), sequences.size() * sizeof(mstudioseqdescx_t));
+}
+
 void ConvertSequencesFromEditable(const EditableStudioModel& studioModel, const std::vector<std::size_t>& sequenceAnimationIndices,
 	studiohdr_t& header, std::vector<std::byte>& buffer)
 {
+	if (studioModel.IsXashModel)
+	{
+		ConvertSequencesXashFromEditable(studioModel, sequenceAnimationIndices, header, buffer);
+		return;
+	}
+
 	header.numseq = studioModel.Sequences.size();
 	header.seqindex = buffer.size();
 
@@ -1647,6 +2559,105 @@ void ConvertAnimatedTexturesFromEditable(const EditableStudioModel& studioModel,
 }
 } // namespace
 
+void ConvertStudioHdr2FromEditable(const EditableStudioModel& studioModel, studiohdr_t& header, std::vector<std::byte>& buffer)
+{
+	if (!studioModel.IsXashModel && studioModel.PoseParameters.empty()
+		&& studioModel.IKChains.empty() && studioModel.KeyValues.empty())
+	{
+		return;
+	}
+
+	studiohdr2_t hdr2{};
+	hdr2 = studiohdr2_t{};
+
+	if (!studioModel.PoseParameters.empty())
+	{
+		hdr2.numposeparameters = static_cast<int>(studioModel.PoseParameters.size());
+		hdr2.poseparamindex = static_cast<int>(buffer.size());
+
+		auto descs = AllocateBufferArray<mstudioposeparamdesc_t>(buffer, studioModel.PoseParameters.size());
+
+		for (std::size_t i = 0; i < studioModel.PoseParameters.size(); ++i)
+		{
+			const auto& source = studioModel.PoseParameters[i];
+			descs[i] = mstudioposeparamdesc_t{};
+			UTIL_CopyString(descs[i].name, source.Name.c_str());
+			descs[i].flags = source.Flags;
+			descs[i].start = source.Start;
+			descs[i].end = source.End;
+			descs[i].loop = source.Loop;
+		}
+
+		AlignBuffer(buffer);
+	}
+
+	if (!studioModel.IKChains.empty())
+	{
+		std::vector<mstudioikchain_t> chains(studioModel.IKChains.size());
+
+		for (std::size_t i = 0; i < studioModel.IKChains.size(); ++i)
+		{
+			const auto& source = studioModel.IKChains[i];
+			auto& chain = chains[i];
+			chain = mstudioikchain_t{};
+			UTIL_CopyString(chain.name, source.Name.c_str());
+			chain.linktype = source.LinkType;
+			chain.numlinks = static_cast<int>(source.Links.size());
+
+			if (!source.Links.empty())
+			{
+				chain.linkindex = static_cast<int>(buffer.size());
+				auto links = AllocateBufferArray<mstudioiklink_t>(buffer, source.Links.size());
+				for (std::size_t j = 0; j < source.Links.size(); ++j)
+				{
+					links[j] = mstudioiklink_t{};
+					links[j].bone = source.Links[j].Bone;
+					links[j].kneeDir = source.Links[j].KneeDir;
+				}
+				AlignBuffer(buffer);
+			}
+		}
+
+		hdr2.numikchains = static_cast<int>(chains.size());
+		hdr2.ikchainindex = static_cast<int>(buffer.size());
+		auto destChains = AllocateBufferArray<mstudioikchain_t>(buffer, chains.size());
+		std::memcpy(destChains, chains.data(), chains.size() * sizeof(mstudioikchain_t));
+		AlignBuffer(buffer);
+	}
+
+	if (!studioModel.IKAutoplayLocks.empty())
+	{
+		hdr2.numikautoplaylocks = static_cast<int>(studioModel.IKAutoplayLocks.size());
+		hdr2.ikautoplaylockindex = static_cast<int>(buffer.size());
+		auto locks = AllocateBufferArray<mstudioiklock_t>(buffer, studioModel.IKAutoplayLocks.size());
+
+		for (std::size_t i = 0; i < studioModel.IKAutoplayLocks.size(); ++i)
+		{
+			const auto& source = studioModel.IKAutoplayLocks[i];
+			locks[i] = mstudioiklock_t{};
+			locks[i].chain = source.Chain;
+			locks[i].flPosWeight = source.PositionWeight;
+			locks[i].flLocalQWeight = source.LocalQuatWeight;
+			locks[i].flags = source.Flags;
+		}
+
+		AlignBuffer(buffer);
+	}
+
+	if (!studioModel.KeyValues.empty())
+	{
+		hdr2.keyvaluesize = static_cast<int>(studioModel.KeyValues.size());
+		hdr2.keyvalueindex = static_cast<int>(buffer.size());
+		auto keyValues = AllocateBufferArray<std::byte>(buffer, studioModel.KeyValues.size());
+		std::memcpy(keyValues, studioModel.KeyValues.data(), studioModel.KeyValues.size());
+		AlignBuffer(buffer);
+	}
+
+	header.soundtable = static_cast<int>(buffer.size());
+	auto destHeader = AllocateBufferArray<studiohdr2_t>(buffer, 1);
+	*destHeader = hdr2;
+}
+
 StudioModel ConvertFromEditable(const std::filesystem::path& fileName, const EditableStudioModel& studioModel)
 {
 	//Use a local header until all data is written, then write the header to the start of the buffer
@@ -1694,6 +2705,7 @@ StudioModel ConvertFromEditable(const std::filesystem::path& fileName, const Edi
 	ConvertBodypartsFromEditable(studioModel, header, buffer);
 	ConvertTexturesFromEditable(studioModel, header, buffer);
 	ConvertAnimatedTexturesFromEditable(studioModel, header, buffer);
+	ConvertStudioHdr2FromEditable(studioModel, header, buffer);
 
 	header.length = buffer.size();
 

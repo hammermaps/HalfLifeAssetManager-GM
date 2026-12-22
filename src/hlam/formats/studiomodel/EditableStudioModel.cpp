@@ -140,7 +140,7 @@ void EditableStudioModel::UpdateTexture(graphics::TextureLoader& textureLoader, 
 		texture.Data.Width, texture.Data.Height,
 		texture.Data.Pixels.data(),
 		palette,
-		(texture.Flags & STUDIO_NF_MIPMAPS) != 0,
+		(texture.Flags & STUDIO_NF_NOMIPS) == 0,
 		(texture.Flags & STUDIO_NF_MASKED) != 0);
 }
 
@@ -169,7 +169,7 @@ void EditableStudioModel::UpdateFilters(graphics::TextureLoader& textureLoader)
 	{
 		if (TextureHandles[i] != GL_INVALID_TEXTURE_ID)
 		{
-			textureLoader.SetFilters(TextureHandles[i], (Textures[i]->Flags & STUDIO_NF_MIPMAPS) != 0);
+			textureLoader.SetFilters(TextureHandles[i], (Textures[i]->Flags & STUDIO_NF_NOMIPS) == 0);
 		}
 	}
 }
@@ -683,6 +683,13 @@ std::pair<ScaleSTCoordinatesData, ScaleSTCoordinatesData> CalculateScaledSTCoord
 {
 	//Nothing to do if the sizes match
 	if (oldWidth == newWidth && oldHeight == newHeight)
+	{
+		return {};
+	}
+
+	// PrimeXT half-float UV coordinates are normalized and independent of the texture size.
+	if (textureIndex >= 0 && static_cast<std::size_t>(textureIndex) < studioModel.Textures.size()
+		&& (studioModel.Textures[textureIndex]->Flags & STUDIO_NF_UV_COORDS) != 0)
 	{
 		return {};
 	}

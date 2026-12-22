@@ -59,6 +59,9 @@ private slots:
 	void OnFlatShadeChanged();
 	void OnFullbrightChanged();
 	void OnMipmapsChanged();
+	void OnTwoSidedChanged();
+	void OnAlphaToCoverageChanged();
+	void OnSolidGeometryChanged();
 
 	void OnOverlayUVMapChanged();
 

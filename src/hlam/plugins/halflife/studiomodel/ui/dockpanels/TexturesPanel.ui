@@ -373,8 +373,32 @@
         </item>
         <item>
          <widget class="QCheckBox" name="Mipmaps">
+          <property name="toolTip">
+           <string>Ignore mip-maps (STUDIO_NF_NOMIPS)</string>
+          </property>
           <property name="text">
-           <string>Mipmaps</string>
+           <string>No Mipmaps</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="TwoSided">
+          <property name="text">
+           <string>Two Sided</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="AlphaToCoverage">
+          <property name="text">
+           <string>Alpha To Coverage</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="SolidGeometry">
+          <property name="text">
+           <string>Solid Geometry</string>
           </property>
          </widget>
         </item>

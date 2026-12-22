@@ -198,6 +198,16 @@ studiomdl::ModelRenderInfo StudioModelEntity::GetRenderInfo() const
 
 	renderInfo.Mouth = GetMouth();
 
+	renderInfo.NumPoseParameters = GetNumPoseParameters();
+
+	for (int i = 0; i < renderInfo.NumPoseParameters && i < MAXSTUDIOPOSEPARAM; ++i)
+	{
+		renderInfo.PoseParameters[i] = _poseParameters[i];
+	}
+
+	renderInfo.Time = GetContext()->Time ? GetContext()->Time->GetTime() : 0.0f;
+	renderInfo.EnableIK = _enableIK;
+
 	return renderInfo;
 }
 
@@ -404,6 +414,76 @@ void StudioModelEntity::SetFrame(float frame)
 void StudioModelEntity::SetEditableModel(studiomdl::EditableStudioModel* model)
 {
 	_editableModel = model;
+
+	ResetPoseParameters();
+}
+
+int StudioModelEntity::GetNumPoseParameters() const
+{
+	return _editableModel ? static_cast<int>(_editableModel->PoseParameters.size()) : 0;
+}
+
+float StudioModelEntity::GetPoseParameterValue(int index) const
+{
+	if (!_editableModel || index < 0 || index >= static_cast<int>(_editableModel->PoseParameters.size())
+		|| index >= static_cast<int>(_poseParameters.size()))
+	{
+		return 0.0f;
+	}
+
+	const auto& pose = _editableModel->PoseParameters[index];
+
+	return _poseParameters[index] * (pose.End - pose.Start) + pose.Start;
+}
+
+void StudioModelEntity::SetPoseParameter(int index, float value)
+{
+	if (!_editableModel || index < 0 || index >= static_cast<int>(_editableModel->PoseParameters.size())
+		|| index >= static_cast<int>(_poseParameters.size()))
+	{
+		return;
+	}
+
+	const auto& pose = _editableModel->PoseParameters[index];
+
+	if (pose.Loop > 0.0f)
+	{
+		const float wrap = (pose.Start + pose.End) / 2.0f + pose.Loop / 2.0f;
+		const float shift = pose.Loop - wrap;
+		value = value - pose.Loop * std::floor((value + shift) / pose.Loop);
+	}
+
+	const float range = pose.End - pose.Start;
+
+	if (std::fabs(range) < 1e-6f)
+	{
+		_poseParameters[index] = 0.0f;
+		return;
+	}
+
+	_poseParameters[index] = std::clamp((value - pose.Start) / range, 0.0f, 1.0f);
+}
+
+void StudioModelEntity::ResetPoseParameters()
+{
+	_poseParameters.clear();
+
+	if (!_editableModel)
+	{
+		return;
+	}
+
+	_poseParameters.resize(_editableModel->PoseParameters.size(), 0.5f);
+
+	for (std::size_t i = 0; i < _editableModel->PoseParameters.size(); ++i)
+	{
+		const auto& pose = _editableModel->PoseParameters[i];
+
+		if (pose.Start < 0.0f && pose.End > 0.0f)
+		{
+			_poseParameters[i] = -pose.Start / (pose.End - pose.Start);
+		}
+	}
 }
 
 int StudioModelEntity::GetNumFrames() const

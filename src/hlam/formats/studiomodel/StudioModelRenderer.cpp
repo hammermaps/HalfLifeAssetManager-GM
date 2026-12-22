@@ -548,20 +548,24 @@ void StudioModelRenderer::SetUpBones()
 			_renderInfo->Scale,
 			_renderInfo->Blender,
 			_renderInfo->Controller,
-			_renderInfo->Mouth
+			_renderInfo->Mouth,
+			_renderInfo->PoseParameters.data(),
+			_renderInfo->NumPoseParameters,
+			_renderInfo->Time,
+			_renderInfo->EnableIK
 		}).data();
 
 	// Bone weighted models skin in model space: worldtransform combines the
 	// animated bone matrix with the inverse bind pose (poseToBone). Classic
 	// models keep using bonetransform directly.
-	if (_studioModel->HasBoneWeights && !_studioModel->BoneInfoPoseToBone.empty())
+	if (_studioModel->HasBoneWeights && !_studioModel->BoneInfo.empty())
 	{
-		const std::size_t count = std::min<std::size_t>(_studioModel->BoneInfoPoseToBone.size(),
+		const std::size_t count = std::min<std::size_t>(_studioModel->BoneInfo.size(),
 			_studioModel->Bones.size());
 
 		for (std::size_t i = 0; i < count; ++i)
 		{
-			const auto& poseToBone = _studioModel->BoneInfoPoseToBone[i];
+			const auto& poseToBone = _studioModel->BoneInfo[i].PoseToBone;
 
 			// The file stores a row-major 3x4 matrix with the translation in the
 			// fourth column; glm is column-major, so transpose it here.
@@ -734,6 +738,13 @@ unsigned int StudioModelRenderer::DrawMeshes(const bool bWireframe, const Sorted
 		const auto s = 1.0 / (float)texture.Data.Width;
 		const auto t = 1.0 / (float)texture.Data.Height;
 
+		const bool wasCullFaceEnabled = _openglFunctions->glIsEnabled(GL_CULL_FACE) != GL_FALSE;
+
+		if (!bWireframe && (texture.Flags & STUDIO_NF_TWOSIDE) && wasCullFaceEnabled)
+		{
+			_openglFunctions->glDisable(GL_CULL_FACE);
+		}
+
 		if (!bWireframe)
 		{
 			if (texture.Flags & STUDIO_NF_ADDITIVE)
@@ -793,7 +804,15 @@ unsigned int StudioModelRenderer::DrawMeshes(const bool bWireframe, const Sorted
 					}
 					else
 					{
-						_openglFunctions->glTexCoord2f(ptricmds[2] * s, ptricmds[3] * t);
+						if (texture.Flags & STUDIO_NF_UV_COORDS)
+						{
+							_openglFunctions->glTexCoord2f(
+								StudioHalfToFloat(ptricmds[2]), StudioHalfToFloat(ptricmds[3]));
+						}
+						else
+						{
+							_openglFunctions->glTexCoord2f(ptricmds[2] * s, ptricmds[3] * t);
+						}
 					}
 
 					if (texture.Flags & STUDIO_NF_ADDITIVE)
@@ -823,6 +842,11 @@ unsigned int StudioModelRenderer::DrawMeshes(const bool bWireframe, const Sorted
 			{
 				_openglFunctions->glDisable(GL_ALPHA_TEST);
 			}
+		}
+
+		if (wasCullFaceEnabled && (texture.Flags & STUDIO_NF_TWOSIDE))
+		{
+			_openglFunctions->glEnable(GL_CULL_FACE);
 		}
 	}
 

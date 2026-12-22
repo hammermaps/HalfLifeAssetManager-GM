@@ -2,6 +2,25 @@
 
 [< Back to CHANGELOG](CHANGELOG.md)
 
+## Changes in V3.1.0 (unreleased)
+
+### New features
+
+* Half-Life BSP files (`.bsp`, version 30 and version 29 Alpha) can be opened read-only: overview with the header's lump table and reader warnings, entity tree with key/values, and texture list with dimensions, mip level count and masked flag
+* Map decompilation: the Half-Life Unified SDK Map Decompiler is bundled and can be started from `Asset > Decompile Map...` and `Tools > Half-Life Map` (single map, whole folder, cancel), with all decompiler options, live log output and a `_generated.wad` for embedded textures
+* New options page `Tools > Map Decompiler` for the decompiler program path and the default decompiler options
+
+### Bug fixes
+
+* Fixed a crash when the first asset opened was a WAD, sprite, PAK or BSP file: the StudioModel provider read the "show controls bar/timeline/edit controls" actions without checking that they exist, and those actions are only created when its own asset menu is populated. It now falls back to the persisted settings.
+
+### Project changes
+
+* Vendored `tools/mapdecompiler/` (GPL-2.0-only, .NET 10, target framework raised from net6.0). Built and shipped as a separate program, never linked into Asset Manager; `tools/mapdecompiler/PROVENANCE.md` records the upstream commit, the patch set and the re-sync procedure
+* New CMake options `HLAM_MAPDECOMPILER` (default `OFF`) and `HLAM_MAPDECOMPILER_GUI`; the tool is published into `tools/mapdecompiler` next to the executable and installed with it
+* New read-only BSP reader (`src/hlam/formats/bsp/`) and BSP provider (`src/hlam/plugins/halflife/bsp/`)
+* Two new standalone regression tests: `tests/bsp_test.cpp` and `tests/mapdecompiler_args_test.cpp`
+
 ## Changes in V3.0.0
 
 ### Installer changes

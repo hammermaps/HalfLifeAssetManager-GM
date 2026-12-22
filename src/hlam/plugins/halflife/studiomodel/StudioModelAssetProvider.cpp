@@ -354,32 +354,7 @@ AssetLoadData StudioModelAssetProvider::Load(const QString& fileName, FILE* file
 
 	if (studiomdl::IsXashModel(*studioModel))
 	{
-		_logger->debug("Model {} is a Xash model", fileName);
-
-		const XashOpenMode mode = _studioModelSettings->GetXashOpenMode();
-
-		if (mode != XashOpenMode::Never)
-		{
-			bool loadInXashModelViewer = true;
-
-			if (mode == XashOpenMode::Ask)
-			{
-				const auto action = QMessageBox::question(_application->GetMainWindow(),
-					"Attempting to load Xash model", R"(This model was created using Xash's model compiler.
-
-Load in Xash Model Viewer?)", QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-
-				loadInXashModelViewer = action == QMessageBox::Yes;
-			}
-
-			if (loadInXashModelViewer)
-			{
-				return AssetLoadInExternalProgram{
-					.ExternalProgramKey = XashModelViewerFileNameKey,
-					.PromptBeforeOpening = false
-				};
-			}
-		}
+		_logger->debug("Model {} is a Xash3D/PrimeXT model", fileName);
 	}
 
 	auto editableStudioModel = studiomdl::ConvertToEditable(*studioModel);
@@ -408,17 +383,22 @@ bool StudioModelAssetProvider::IsCandidateForLoading(const QString& fileName, FI
 
 bool StudioModelAssetProvider::IsControlsBarVisible() const
 {
-	return _controlsBarVisibleAction->isChecked();
+	// The actions are created in PopulateAssetMenu, which does not run when the first
+	// asset that gets activated belongs to another provider (e.g. a BSP or WAD).
+	return _controlsBarVisibleAction ? _controlsBarVisibleAction->isChecked()
+		: _studioModelSettings->IsControlsBarVisible();
 }
 
 bool StudioModelAssetProvider::IsTimelineVisible() const
 {
-	return _timelineVisibleAction->isChecked();
+	return _timelineVisibleAction ? _timelineVisibleAction->isChecked()
+		: _studioModelSettings->IsTimelineVisible();
 }
 
 bool StudioModelAssetProvider::AreEditControlsVisible() const
 {
-	return _editControlsVisibleAction->isChecked();
+	return _editControlsVisibleAction ? _editControlsVisibleAction->isChecked()
+		: _studioModelSettings->AreEditControlsVisible();
 }
 
 StudioModelEditWidget* StudioModelAssetProvider::GetEditWidget()

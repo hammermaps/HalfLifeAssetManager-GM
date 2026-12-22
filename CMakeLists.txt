@@ -78,6 +78,18 @@ find_package(glm CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
 find_package(OpenAL CONFIG REQUIRED)
 find_package(libnyquist CONFIG REQUIRED)
+find_package(miniz CONFIG REQUIRED)
+
+# Vendored Half-Life Unified SDK Map Decompiler (C#/.NET, GPL-2.0-only).
+# Off by default so a standard HLAM build does not require the .NET SDK.
+# See tools/mapdecompiler/PROVENANCE.md.
+option(HLAM_MAPDECOMPILER "Build the vendored Map Decompiler tool (requires the .NET 10 SDK)" OFF)
+option(HLAM_MAPDECOMPILER_GUI "Also build the vendored Avalonia frontend of the Map Decompiler" OFF)
+
+if (HLAM_MAPDECOMPILER)
+	set(HLAM_MAPDECOMPILER_OUTPUT_DIR ${CMAKE_BINARY_DIR}/tools/mapdecompiler)
+	add_subdirectory(tools/mapdecompiler)
+endif()
 
 # TODO: need to move everything from src/hlam to src once WIP stuff is done
 
@@ -123,7 +135,8 @@ target_link_libraries(HLAM
 		OpenAL::OpenAL
 		glm::glm
 		${CMAKE_DL_LIBS}
-		libnyquist)
+		libnyquist
+		miniz::miniz)
 
 target_compile_options(HLAM
 	PRIVATE
@@ -184,6 +197,10 @@ set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT HLAM)
 if (WIN32)
 	install(TARGETS HLAM RUNTIME DESTINATION .)
 	install(FILES "docs/manual/HalfLifeAssetManagerManual.pdf" DESTINATION "manual")
+
+	if (HLAM_MAPDECOMPILER)
+		install(DIRECTORY ${HLAM_MAPDECOMPILER_OUTPUT_DIR}/ DESTINATION "tools/mapdecompiler")
+	endif()
 else()
 	include(GNUInstallDirs)
 
@@ -194,6 +211,10 @@ else()
 	install(FILES "distribution/linux/hlam.desktop" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/applications")
 	install(FILES "assets/hlam_icon2_golden_finished.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/128x128/apps" RENAME "hlam.png")
 	install(FILES "docs/manual/HalfLifeAssetManagerManual.pdf" DESTINATION "${APP_LOCAL_DIR}")
+
+	if (HLAM_MAPDECOMPILER)
+		install(DIRECTORY ${HLAM_MAPDECOMPILER_OUTPUT_DIR}/ DESTINATION "${APP_LOCAL_DIR}/tools/mapdecompiler")
+	endif()
 	
 	# CPack is only used for Linux versions.
 	set(CPACK_PACKAGE_CONTACT "https://github.com/SamVanheer/HalfLifeAssetManager")

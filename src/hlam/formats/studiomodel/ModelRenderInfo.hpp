@@ -41,6 +41,12 @@ struct ModelRenderInfo
 	std::array<std::uint8_t, ControllerCount> Controller;
 	std::uint8_t Mouth;
 
+	// Xash3D / PrimeXT animation extensions.
+	std::array<float, MAXSTUDIOPOSEPARAM> PoseParameters{};
+	int NumPoseParameters = 0;
+	float Time = 0.0f;
+	bool EnableIK = true;
+
 	/**
 	*	@brief Draws the model with per-vertex bone weights made visible instead
 	*	of its textures. Rigid (single bone) and unweighted vertices are white.

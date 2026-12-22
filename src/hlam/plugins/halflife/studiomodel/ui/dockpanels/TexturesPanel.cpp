@@ -96,6 +96,9 @@ TexturesPanel::TexturesPanel(StudioModelAssetProvider* provider)
 	connect(_ui.FlatShade, &QCheckBox::stateChanged, this, &TexturesPanel::OnFlatShadeChanged);
 	connect(_ui.Fullbright, &QCheckBox::stateChanged, this, &TexturesPanel::OnFullbrightChanged);
 	connect(_ui.Mipmaps, &QCheckBox::stateChanged, this, &TexturesPanel::OnMipmapsChanged);
+	connect(_ui.TwoSided, &QCheckBox::stateChanged, this, &TexturesPanel::OnTwoSidedChanged);
+	connect(_ui.AlphaToCoverage, &QCheckBox::stateChanged, this, &TexturesPanel::OnAlphaToCoverageChanged);
+	connect(_ui.SolidGeometry, &QCheckBox::stateChanged, this, &TexturesPanel::OnSolidGeometryChanged);
 
 	connect(_ui.ShowUVMap, &QCheckBox::stateChanged, this, &TexturesPanel::UpdateUVMapProperties);
 	connect(_ui.OverlayUVMap, &QCheckBox::stateChanged, this, &TexturesPanel::OnOverlayUVMapChanged);
@@ -140,13 +143,21 @@ static void SetTextureFlagCheckBoxes(Ui_TexturesPanel& ui, int flags)
 	const QSignalBlocker flatShade{ui.FlatShade};
 	const QSignalBlocker fullbright{ui.Fullbright};
 	const QSignalBlocker nomipmaps{ui.Mipmaps};
+	const QSignalBlocker twoSided{ui.TwoSided};
+	const QSignalBlocker alphaToCoverage{ui.AlphaToCoverage};
+	const QSignalBlocker solidGeometry{ui.SolidGeometry};
 
 	ui.Chrome->setChecked((flags & STUDIO_NF_CHROME) != 0);
 	ui.Additive->setChecked((flags & STUDIO_NF_ADDITIVE) != 0);
 	ui.Transparent->setChecked((flags & STUDIO_NF_MASKED) != 0);
 	ui.FlatShade->setChecked((flags & STUDIO_NF_FLATSHADE) != 0);
 	ui.Fullbright->setChecked((flags & STUDIO_NF_FULLBRIGHT) != 0);
-	ui.Mipmaps->setChecked((flags & STUDIO_NF_MIPMAPS) != 0);
+	ui.Mipmaps->setChecked((flags & STUDIO_NF_NOMIPS) != 0);
+	ui.TwoSided->setChecked((flags & STUDIO_NF_TWOSIDE) != 0);
+	ui.AlphaToCoverage->setChecked((flags & STUDIO_NF_ALPHATOCOVERAGE) != 0);
+	ui.SolidGeometry->setChecked((flags & STUDIO_NF_SOLIDGEOM) != 0);
+	ui.AlphaToCoverage->setEnabled((flags & STUDIO_NF_MASKED) != 0);
+	ui.SolidGeometry->setEnabled((flags & STUDIO_NF_MASKED) != 0);
 }
 
 void TexturesPanel::OnAssetChanged(StudioModelAsset* asset)
@@ -420,7 +431,34 @@ void TexturesPanel::OnMipmapsChanged()
 {
 	const auto& texture = *_asset->GetEntity()->GetEditableModel()->Textures[_ui.Textures->currentIndex()];
 
-	const int flags = SetFlags(texture.Flags, STUDIO_NF_MIPMAPS, _ui.Mipmaps->isChecked());
+	const int flags = SetFlags(texture.Flags, STUDIO_NF_NOMIPS, _ui.Mipmaps->isChecked());
+
+	_asset->AddUndoCommand(new ChangeTextureFlagsCommand(_asset, _ui.Textures->currentIndex(), texture.Flags, flags));
+}
+
+void TexturesPanel::OnTwoSidedChanged()
+{
+	const auto& texture = *_asset->GetEntity()->GetEditableModel()->Textures[_ui.Textures->currentIndex()];
+
+	const int flags = SetFlags(texture.Flags, STUDIO_NF_TWOSIDE, _ui.TwoSided->isChecked());
+
+	_asset->AddUndoCommand(new ChangeTextureFlagsCommand(_asset, _ui.Textures->currentIndex(), texture.Flags, flags));
+}
+
+void TexturesPanel::OnAlphaToCoverageChanged()
+{
+	const auto& texture = *_asset->GetEntity()->GetEditableModel()->Textures[_ui.Textures->currentIndex()];
+
+	const int flags = SetFlags(texture.Flags, STUDIO_NF_ALPHATOCOVERAGE, _ui.AlphaToCoverage->isChecked());
+
+	_asset->AddUndoCommand(new ChangeTextureFlagsCommand(_asset, _ui.Textures->currentIndex(), texture.Flags, flags));
+}
+
+void TexturesPanel::OnSolidGeometryChanged()
+{
+	const auto& texture = *_asset->GetEntity()->GetEditableModel()->Textures[_ui.Textures->currentIndex()];
+
+	const int flags = SetFlags(texture.Flags, STUDIO_NF_SOLIDGEOM, _ui.SolidGeometry->isChecked());
 
 	_asset->AddUndoCommand(new ChangeTextureFlagsCommand(_asset, _ui.Textures->currentIndex(), texture.Flags, flags));
 }

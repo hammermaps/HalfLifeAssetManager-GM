@@ -8,6 +8,14 @@
 #include "plugins/halflife/studiomodel/options/OptionsPageStudioModel.hpp"
 #include "plugins/halflife/studiomodel/settings/StudioModelSettings.hpp"
 
+#include "plugins/halflife/bsp/BspAssetProvider.hpp"
+#include "plugins/halflife/bsp/MapDecompilerSettings.hpp"
+#include "plugins/halflife/bsp/options/OptionsPageMapDecompiler.hpp"
+
+#include "plugins/halflife/pak/PakAssetProvider.hpp"
+#include "plugins/halflife/spr/SpriteAssetProvider.hpp"
+#include "plugins/halflife/wad/WadAssetProvider.hpp"
+
 #include "settings/ApplicationSettings.hpp"
 #include "settings/ColorSettings.hpp"
 #include "settings/ExternalProgramSettings.hpp"
@@ -44,6 +52,24 @@ bool HalfLifeAssetManagerPlugin::Initialize(AssetManager* application)
 
 	application->GetAssetProviderRegistry()->AddProvider(std::move(studioModelAssetProvider));
 	application->GetAssetProviderRegistry()->AddProvider(std::move(studioModelImportProvider));
+
+	application->GetAssetProviderRegistry()->AddProvider(std::make_unique<wad::WadAssetProvider>(application));
+	application->GetAssetProviderRegistry()->AddProvider(std::make_unique<spr::SpriteAssetProvider>(application));
+	application->GetAssetProviderRegistry()->AddProvider(std::make_unique<pak::PakAssetProvider>(application));
+
+	// The map decompiler is a separate program with its own settings; it is exposed only
+	// through the Half-Life Map provider so there is a single Tools entry for it.
+	const auto mapDecompilerSettings = std::make_shared<MapDecompilerSettings>(settings->GetSettings());
+
+	settings->RegisterSettings(mapDecompilerSettings.get());
+
+	application->GetOptionsPageRegistry()->AddPage(
+		std::make_unique<OptionsPageMapDecompiler>(mapDecompilerSettings));
+
+	// BSP files are opened read-only for inspection; this provider also owns the
+	// "Decompile Map..." actions because they act on BSP files.
+	application->GetAssetProviderRegistry()->AddProvider(
+		std::make_unique<bsp::BspAssetProvider>(application, mapDecompilerSettings));
 
 	application->GetOptionsPageRegistry()->AddPage(std::make_unique<OptionsPageStudioModel>(studioModelSettings));
 
