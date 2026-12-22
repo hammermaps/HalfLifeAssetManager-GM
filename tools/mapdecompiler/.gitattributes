@@ -1,0 +1,13 @@
+# Vendored third-party source (see PROVENANCE.md).
+# Keep the working tree LF-only so re-syncs against upstream do not produce
+# whitespace-only diffs (upstream is checked out with core.autocrlf on Windows).
+* text=auto eol=lf
+
+*.ico binary
+*.png binary
+*.axaml text eol=lf
+*.cs text eol=lf
+*.csproj text eol=lf
+*.sln text eol=lf
+*.json text eol=lf
+*.md text eol=lf
