@@ -2,7 +2,9 @@
 // Build (from utils/hlam):
 // g++ -std=c++20 -O0 -g -fPIC -DFMT_HEADER_ONLY -Isrc/hlam \
 //   -I../../build/hlam -I../../build/hlam/vcpkg_installed/x64-linux/include \
-//   tests/bsp_test.cpp src/hlam/formats/bsp/BspFile.cpp \
+//   -I../../build/hlam/vcpkg_installed/x64-linux/include/miniz -DMINIZ_STATIC_DEFINE \
+//   tests/bsp_test.cpp src/hlam/formats/bsp/BspFile.cpp src/hlam/formats/pak/Lz4Container.cpp \
+//   ../../build/hlam/vcpkg_installed/x64-linux/lib/libminiz.a ../../build/hlam/vcpkg_installed/x64-linux/lib/liblz4.a \
 //   -o bsp_test && ./bsp_test
 
 #include <algorithm>
@@ -20,6 +22,7 @@
 #include "formats/bsp/BspFile.hpp"
 #include "formats/bsp/BspFileFormat.hpp"
 #include "formats/bsp/BspWorldBuilder.hpp"
+#include "formats/pak/Lz4Container.hpp"
 
 #include <cstdio>
 
@@ -650,6 +653,48 @@ void TestIsBspFile()
 
 	std::cout << "IsBspFile signature check: OK\n";
 }
+
+void TestPackedMap()
+{
+	const auto plainPath = TestDirectory / "valid30.bsp";
+	const auto packedPath = TestDirectory / "packed.bsp";
+
+	Bytes plain(std::filesystem::file_size(plainPath));
+	std::ifstream{plainPath, std::ios::binary}.read(reinterpret_cast<char*>(plain.data()),
+		static_cast<std::streamsize>(plain.size()));
+
+	Bytes packed;
+	assert(pak::CompressLz4(plain, packed));
+	std::ofstream{packedPath, std::ios::binary}.write(reinterpret_cast<const char*>(packed.data()),
+		static_cast<std::streamsize>(packed.size()));
+
+	std::FILE* file = std::fopen(packedPath.string().c_str(), "rb");
+	assert(file && bsp::IsBspFile(file));
+	const auto geometry = bsp::LoadBspFileWithGeometry(packedPath, file);
+	std::fclose(file);
+
+	const auto expected = Load(plainPath);
+	const auto data = Load(packedPath);
+	assert(data.Version == expected.Version && data.Entities.size() == expected.Entities.size());
+	assert(data.Textures.size() == expected.Textures.size() && geometry.FaceCount == expected.FaceCount);
+
+	// Damaged data has to be reported
+	packed.back() ^= std::byte{0x5A};
+	std::ofstream{packedPath, std::ios::binary}.write(reinterpret_cast<const char*>(packed.data()),
+		static_cast<std::streamsize>(packed.size()));
+	bool thrown = false;
+	try
+	{
+		Load(packedPath);
+	}
+	catch (const AssetException&)
+	{
+		thrown = true;
+	}
+	assert(thrown);
+
+	std::cout << "LZ4 packed map: OK\n";
+}
 }
 
 int main()
@@ -668,6 +713,7 @@ int main()
 	TestWorldBuilderKeepsAllPolygonVertices();
 	TestEntityParsing();
 	TestIsBspFile();
+	TestPackedMap();
 
 	std::filesystem::remove_all(TestDirectory);
 

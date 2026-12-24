@@ -56,6 +56,16 @@ PakAsset::PakAsset(QString&& fileName, AssetManager* application, PakAssetProvid
 	, _saveOptions{}
 {
 	_saveOptions.CompressEntries = _archive.Format == PakFormat::PrimeXtPak;
+
+	// Keep the method of an existing package
+	for (const auto& entry : _archive.Entries)
+	{
+		if (entry.OriginalCompression == Compression::Lz4)
+		{
+			_saveOptions.Method = Compression::Lz4;
+			break;
+		}
+	}
 }
 
 PakAsset::~PakAsset() = default;

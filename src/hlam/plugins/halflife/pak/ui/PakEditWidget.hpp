@@ -60,7 +60,7 @@ private slots:
 	void OnArchiveChanged();
 	void OnSelectionChanged();
 	void OnFilterChanged();
-	void OnCompressToggled(bool checked);
+	void OnCompressionChanged();
 
 private:
 	void RebuildTree();
@@ -91,6 +91,7 @@ private:
 	QTreeWidget* _tree = nullptr;
 	QLabel* _archiveInfoLabel = nullptr;
 	QCheckBox* _compressCheck = nullptr;
+	QComboBox* _compressMethodCombo = nullptr;
 
 	QPushButton* _importFilesButton = nullptr;
 	QPushButton* _importFolderButton = nullptr;

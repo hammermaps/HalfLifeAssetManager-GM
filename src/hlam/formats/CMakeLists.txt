@@ -11,6 +11,8 @@ target_sources(HLAM
 		spr/SpriteIO.hpp
 		spr/SpriteConversion.cpp
 		spr/SpriteConversion.hpp
+		pak/Lz4Container.cpp
+		pak/Lz4Container.hpp
 		pak/PakArchive.cpp
 		pak/PakArchive.hpp
 		pak/PakIO.cpp

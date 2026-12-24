@@ -33,6 +33,11 @@
 			"name": "miniz",
 			"version>=": "3.0.2",
 			"default-features": false
+		},
+		{
+			"name": "lz4",
+			"version>=": "1.9.4",
+			"default-features": false
 		}
 	]
 }

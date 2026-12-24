@@ -28,7 +28,8 @@ enum class PakFormat : std::uint32_t
 enum class Compression : std::uint32_t
 {
 	Stored = 0,
-	Zlib = 1
+	Zlib = 1,
+	Lz4 = 2
 };
 
 enum class AssetType : std::uint32_t
@@ -70,6 +71,7 @@ struct PakArchive
 struct PakSaveOptions
 {
 	bool CompressEntries = true;
+	Compression Method = Compression::Zlib; // for entries that shrink
 	int CompressionLevel = 6;
 };
 
@@ -110,6 +112,14 @@ bool CompressZlib(const std::vector<std::byte>& input, int level,
 	std::vector<std::byte>& output, std::string* error = nullptr);
 bool DecompressZlib(const std::vector<std::byte>& input, std::size_t expectedSize,
 	std::vector<std::byte>& output, std::string* error = nullptr);
+
+/**
+*	@brief Unpacks the stored bytes of an entry and checks the expected size.
+*/
+bool DecompressEntry(Compression method, std::vector<std::byte>&& stored, std::size_t expectedSize,
+	std::vector<std::byte>& output, std::string* error = nullptr);
+
+bool IsKnownCompression(std::uint32_t method);
 
 bool IsImagePath(std::string_view path);
 bool IsTextPreviewPath(std::string_view path);

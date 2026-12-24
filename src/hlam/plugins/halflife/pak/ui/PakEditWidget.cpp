@@ -216,8 +216,13 @@ PakEditWidget::PakEditWidget(AssetManager* application, PakAssetProvider* provid
 	_mountStatusLabel->setWordWrap(true);
 	infoRow->addWidget(_mountStatusLabel);
 	_compressCheck = new QCheckBox{"Compress entries on save (PXPK)", this};
-	_compressCheck->setToolTip("PXPK stores each entry with zlib only when the compressed data is smaller than the original.");
+	_compressCheck->setToolTip("PXPK stores each entry compressed only when the compressed data is smaller than the original.");
 	infoRow->addWidget(_compressCheck);
+	_compressMethodCombo = new QComboBox{this};
+	_compressMethodCombo->addItem("zlib (smaller)", static_cast<int>(Compression::Zlib));
+	_compressMethodCombo->addItem("LZ4 (loads faster)", static_cast<int>(Compression::Lz4));
+	_compressMethodCombo->setToolTip("Compression method for all entries. LZ4 needs a PrimeXT engine that supports it.");
+	infoRow->addWidget(_compressMethodCombo);
 	_manageMountsButton = new QPushButton{"Mounted Packages...", this};
 	_manageMountsButton->setToolTip("Show, add, remove and reorder explicitly mounted PAK/PXPK search paths.");
 	infoRow->addWidget(_manageMountsButton);
@@ -260,7 +265,8 @@ PakEditWidget::PakEditWidget(AssetManager* application, PakAssetProvider* provid
 	connect(_sortCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &PakEditWidget::OnFilterChanged);
 	connect(_tree, &QTreeWidget::itemSelectionChanged, this, &PakEditWidget::OnSelectionChanged);
 	connect(_tree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem*, int) { OpenSelected(); });
-	connect(_compressCheck, &QCheckBox::toggled, this, &PakEditWidget::OnCompressToggled);
+	connect(_compressCheck, &QCheckBox::toggled, this, &PakEditWidget::OnCompressionChanged);
+	connect(_compressMethodCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &PakEditWidget::OnCompressionChanged);
 
 	connect(_importFilesButton, &QPushButton::clicked, this, &PakEditWidget::ImportFiles);
 	connect(_importFolderButton, &QPushButton::clicked, this, &PakEditWidget::ImportFolder);
@@ -314,6 +320,7 @@ void PakEditWidget::OnArchiveChanged()
 		_previewImageLabel->clear();
 		_previewTextEdit->clear();
 		_compressCheck->setEnabled(false);
+		_compressMethodCombo->setEnabled(false);
 		UpdateActions();
 		return;
 	}
@@ -323,12 +330,15 @@ void PakEditWidget::OnArchiveChanged()
 		.arg(QString::fromLatin1(ToString(archive.Format)))
 		.arg(archive.Entries.size())
 		.arg(archive.Format == PakFormat::PrimeXtPak
-			? QStringLiteral("supports stored and zlib-compressed entries, shader/normal-map/texture/binary assets")
+			? QStringLiteral("supports stored, zlib and LZ4 entries, shader/normal-map/texture/binary assets")
 			: QStringLiteral("stored raw entries, 55-byte path limit")));
 
 	_updatingUi = true;
 	_compressCheck->setChecked(_asset->GetSaveOptions().CompressEntries);
 	_compressCheck->setEnabled(archive.Format == PakFormat::PrimeXtPak);
+	_compressMethodCombo->setCurrentIndex(
+		_compressMethodCombo->findData(static_cast<int>(_asset->GetSaveOptions().Method)));
+	_compressMethodCombo->setEnabled(_compressCheck->isEnabled() && _compressCheck->isChecked());
 	_updatingUi = false;
 
 	RebuildTree();
@@ -344,7 +354,7 @@ void PakEditWidget::OnFilterChanged()
 	}
 }
 
-void PakEditWidget::OnCompressToggled(bool checked)
+void PakEditWidget::OnCompressionChanged()
 {
 	if (_updatingUi || !_asset || _asset == _provider->GetDummyAsset())
 	{
@@ -352,8 +362,10 @@ void PakEditWidget::OnCompressToggled(bool checked)
 	}
 
 	PakSaveOptions options = _asset->GetSaveOptions();
-	options.CompressEntries = checked;
+	options.CompressEntries = _compressCheck->isChecked();
+	options.Method = static_cast<Compression>(_compressMethodCombo->currentData().toInt());
 	_asset->SetSaveOptions(options);
+	_compressMethodCombo->setEnabled(options.CompressEntries);
 }
 
 std::vector<std::size_t> PakEditWidget::GetSelectedEntryIndices(bool includeFolderChildren) const
@@ -751,6 +763,7 @@ void PakEditWidget::UpdateActions()
 	_deleteButton->setEnabled(hasSelection);
 	_openButton->setEnabled(hasSingle);
 	_compressCheck->setEnabled(editable && _asset->GetArchive().Format == PakFormat::PrimeXtPak);
+	_compressMethodCombo->setEnabled(_compressCheck->isEnabled() && _compressCheck->isChecked());
 	UpdateMountUi();
 }
 

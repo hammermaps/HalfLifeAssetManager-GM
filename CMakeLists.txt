@@ -79,6 +79,7 @@ find_package(spdlog CONFIG REQUIRED)
 find_package(OpenAL CONFIG REQUIRED)
 find_package(libnyquist CONFIG REQUIRED)
 find_package(miniz CONFIG REQUIRED)
+find_package(lz4 CONFIG REQUIRED)
 
 # Vendored Half-Life Unified SDK Map Decompiler (C#/.NET, GPL-2.0-only).
 # Off by default so a standard HLAM build does not require the .NET SDK.
@@ -86,7 +87,6 @@ find_package(miniz CONFIG REQUIRED)
 option(HLAM_MAPDECOMPILER "Build the vendored Map Decompiler tool (requires the .NET 10 SDK)" OFF)
 option(HLAM_MAPDECOMPILER_GUI "Also build the vendored Avalonia frontend of the Map Decompiler" OFF)
 
-if (HLAM_MAPDECOMPILER)
 # MDL tools: DecompMDL (models -> SMD/QC) and studiomdl (QC -> models).
 # Separate programs, never linked into HLAM; see tools/mdldec/PROVENANCE.md.
 option(HLAM_MDLTOOLS "Build the vendored MDL decompiler and compiler tools" OFF)
@@ -96,6 +96,7 @@ if (HLAM_MDLTOOLS)
 	add_subdirectory(tools/studiomdl)
 endif()
 
+if (HLAM_MAPDECOMPILER)
 	set(HLAM_MAPDECOMPILER_OUTPUT_DIR ${CMAKE_BINARY_DIR}/tools/mapdecompiler)
 	add_subdirectory(tools/mapdecompiler)
 endif()
@@ -145,7 +146,8 @@ target_link_libraries(HLAM
 		glm::glm
 		${CMAKE_DL_LIBS}
 		libnyquist
-		miniz::miniz)
+		miniz::miniz
+		lz4::lz4)
 
 target_compile_options(HLAM
 	PRIVATE
@@ -224,8 +226,6 @@ else()
 	if (HLAM_MAPDECOMPILER)
 		install(DIRECTORY ${HLAM_MAPDECOMPILER_OUTPUT_DIR}/ DESTINATION "${APP_LOCAL_DIR}/tools/mapdecompiler")
 	endif()
-	
-	# CPack is only used for Linux versions.
 
 	if (HLAM_MDLTOOLS)
 		install(TARGETS mdldec RUNTIME DESTINATION "${APP_LOCAL_DIR}/tools/mdldec")
@@ -235,6 +235,8 @@ else()
 		install(FILES "tools/studiomdl/licenses/LICENSE.HalfLifeSDK.txt" "tools/studiomdl/PROVENANCE.md"
 			DESTINATION "${APP_LOCAL_DIR}/tools/studiomdl")
 	endif()
+	
+	# CPack is only used for Linux versions.
 	set(CPACK_PACKAGE_CONTACT "https://github.com/SamVanheer/HalfLifeAssetManager")
 	set(CPACK_DEBIAN_FILE_NAME "DEB-DEFAULT")
 	set(CPACK_DEBIAN_PACKAGE_SECTION "editors")

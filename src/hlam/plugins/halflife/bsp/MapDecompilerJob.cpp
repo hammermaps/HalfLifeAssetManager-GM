@@ -2,8 +2,11 @@
 #include <QFile>
 #include <QFileInfo>
 
+#include "application/AssetIO.hpp"
 #include "application/AssetManager.hpp"
+#include "formats/bsp/BspFile.hpp"
 #include "qt/QtLogging.hpp"
+#include "utility/IOUtils.hpp"
 
 #include "plugins/halflife/bsp/MapDecompilerJob.hpp"
 
@@ -78,7 +81,14 @@ bool MapDecompilerJob::Start(const MapDecompilerProgram& program, const MapDecom
 
 	_options.DestinationDirectory = destination.absolutePath();
 
-	QStringList arguments = BuildMapDecompilerArguments(_options, _bspFileName);
+	const QString readableFileName = GetReadableBspFileName();
+
+	if (readableFileName.isEmpty())
+	{
+		return false;
+	}
+
+	QStringList arguments = BuildMapDecompilerArguments(_options, readableFileName);
 
 	if (_program.RequiresRuntime)
 	{
@@ -102,6 +112,44 @@ bool MapDecompilerJob::Start(const MapDecompilerProgram& program, const MapDecom
 	}
 
 	return true;
+}
+
+QString MapDecompilerJob::GetReadableBspFileName()
+{
+	_unpackDirectory.reset();
+
+	std::unique_ptr<FILE, decltype(&::fclose)> file{
+		utf8_exclusive_read_fopen(_bspFileName.toStdString().c_str(), true), &::fclose};
+
+	try
+	{
+		std::vector<std::byte> data;
+
+		if (!file || !bsp::UnpackBspFile(file.get(), data))
+		{
+			return _bspFileName;
+		}
+
+		_unpackDirectory = std::make_unique<QTemporaryDir>();
+
+		// The tool names its output after the input file
+		QFile output{_unpackDirectory->filePath(QFileInfo{_bspFileName}.fileName())};
+
+		if (output.open(QIODevice::WriteOnly)
+			&& output.write(reinterpret_cast<const char*>(data.data()), static_cast<qint64>(data.size()))
+				== static_cast<qint64>(data.size()))
+		{
+			return output.fileName();
+		}
+
+		_lastError = "Could not write the unpacked map to a temporary folder";
+	}
+	catch (const AssetException& e)
+	{
+		_lastError = QString::fromUtf8(e.what());
+	}
+
+	return {};
 }
 
 void MapDecompilerJob::Cancel()
@@ -171,6 +219,7 @@ void MapDecompilerJob::OnProcessFinished(int exitCode, QProcess::ExitStatus exit
 	EmitBufferedLines(true);
 
 	_started = false;
+	_unpackDirectory.reset();
 
 	const QFileInfo bspInfo{_bspFileName};
 

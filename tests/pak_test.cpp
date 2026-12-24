@@ -7,7 +7,8 @@
 //   -isystem $HOME/.local/opt/qt5/usr/include/x86_64-linux-gnu/qt5/QtGui \
 //   -isystem $HOME/.local/opt/qt5/usr/include/x86_64-linux-gnu/qt5/QtCore \
 //   tests/pak_test.cpp src/hlam/formats/pak/PakArchive.cpp src/hlam/formats/pak/PakIO.cpp \
-//   ../../build/hlam/vcpkg_installed/x64-linux/lib/libminiz.a \
+//   src/hlam/formats/pak/Lz4Container.cpp src/hlam/formats/pak/PakMount.cpp src/hlam/utility/IOUtils.cpp \
+//   ../../build/hlam/vcpkg_installed/x64-linux/lib/libminiz.a ../../build/hlam/vcpkg_installed/x64-linux/lib/liblz4.a \
 //   $HOME/.local/opt/qt5/usr/lib/x86_64-linux-gnu/libQt5Core.so.5 \
 //   $HOME/.local/opt/qt5/usr/lib/x86_64-linux-gnu/libQt5Gui.so.5 \
 //   -Wl,-rpath,$HOME/.local/opt/qt5/usr/lib/x86_64-linux-gnu -o pak_test && ./pak_test
@@ -25,8 +26,10 @@
 #include <vector>
 
 #include "application/AssetIO.hpp"
+#include "formats/pak/Lz4Container.hpp"
 #include "formats/pak/PakArchive.hpp"
 #include "formats/pak/PakIO.hpp"
+#include "formats/pak/PakMount.hpp"
 
 using namespace pak;
 
@@ -349,6 +352,44 @@ void TestExtendedPxPak()
 	}
 	assert(loaded.Entries[0].OriginalCompression == Compression::Zlib);
 	assert(loaded.Entries[1].OriginalCompression == Compression::Zlib);
+
+	// LZ4 entries, also through a mounted archive.
+	{
+		PakSaveOptions lz4Options;
+		lz4Options.Method = Compression::Lz4;
+		const auto lz4Path = TestDirectory / "lz4.pxpak";
+		SavePakArchive(lz4Path, archive, lz4Options);
+		const auto lz4Loaded = LoadFile(lz4Path);
+		const auto mounted = MountedArchive::Open(lz4Path);
+		for (std::size_t i = 0; i < archive.Entries.size(); ++i)
+		{
+			assert(lz4Loaded.Entries[i].Data == archive.Entries[i].Data);
+			const auto index = mounted->FindEntry(archive.Entries[i].Path);
+			assert(index && mounted->ReadEntry(*index) == archive.Entries[i].Data);
+		}
+		assert(lz4Loaded.Entries[0].OriginalCompression == Compression::Lz4);
+		assert(lz4Loaded.Entries[0].OriginalStoredSize < lz4Loaded.Entries[0].OriginalUncompressedSize);
+		assert(lz4Loaded.Entries[3].OriginalCompression == Compression::Stored);
+
+		std::vector<std::byte> packed, unpacked;
+		std::vector<std::byte> large(700000);
+		for (std::size_t i = 0; i < large.size(); ++i)
+		{
+			large[i] = static_cast<std::byte>(i < 300000 ? (i * 2654435761u) >> 24 : i / 999);
+		}
+		for (const auto& data : {std::vector<std::byte>{}, large})
+		{
+			assert(CompressLz4(data, packed) && DecompressLz4(packed, unpacked) && unpacked == data);
+		}
+		for (std::size_t i = 0; i < packed.size(); i += i < 48 ? 1 : 997)
+		{
+			auto broken = packed;
+			broken[i] ^= std::byte{0x5A};
+			assert(!DecompressLz4(broken, unpacked) || unpacked == large);
+			broken.assign(packed.begin(), packed.begin() + static_cast<std::ptrdiff_t>(i));
+			assert(!DecompressLz4(broken, unpacked));
+		}
+	}
 
 	// Stored mode must not compress but stays byte-identical on load.
 	PakSaveOptions storedOptions;

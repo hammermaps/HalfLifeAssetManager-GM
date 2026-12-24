@@ -6,10 +6,10 @@
 
 ### New features
 
+* PXPK packages can store entries with LZ4 (`LZ4 (loads faster)` next to `Compress entries on save`); packages with LZ4 entries keep that method when saved
+* PrimeXT maps that are packed with LZ4 (`pxlz4`, `pxrad -lz4`) can be opened and decompiled
 * Half-Life BSP files (`.bsp`, version 30 and version 29 Alpha) can be opened read-only: overview with the header's lump table and reader warnings, entity tree with key/values, and texture list with dimensions, mip level count and masked flag
 * Map decompilation: the Half-Life Unified SDK Map Decompiler is bundled and can be started from `Asset > Decompile Map...` and `Tools > Half-Life Map` (single map, whole folder, cancel), with all decompiler options, live log output and a `_generated.wad` for embedded textures
-* New options page `Tools > Map Decompiler` for the decompiler program path and the default decompiler options
-
 * 3D BSP viewer in the `Viewer` tab: world geometry with textures, additive
   lightmaps, sky surfaces and transparent liquids, camera starting at
   `info_player_start`. Textures use the palette of the user's own WAD3 files
@@ -42,9 +42,11 @@
   camera-facing billboards (additive for `SPR_ADDITIVE`). Multi-frame sprites are
   animated on the scene clock; the entity `framerate` key overrides the sprite's
   own intervals and `SPR_RANDOM` sprites get an individual start phase
-### Bug fixes
+* New options page `Tools > Map Decompiler` for the decompiler program path and the default decompiler options
 * New options page `Tools > Model Tools` for the paths of the bundled DecompMDL decompiler and the studiomdl compiler, with automatic detection of the bundled copies
 * `StudioModel > Decompile Model...` and `Compile Model...` in the Tools menu (and `Decompile Model...` in the StudioModel asset menu) run the bundled model tools in a dialog with live output, an output directory and cancel support
+
+### Bug fixes
 
 * Fixed a crash when the first asset opened was a WAD, sprite, PAK or BSP file: the StudioModel provider read the "show controls bar/timeline/edit controls" actions without checking that they exist, and those actions are only created when its own asset menu is populated. It now falls back to the persisted settings.
 

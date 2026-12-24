@@ -12,6 +12,7 @@
 #include <QFile>
 
 #include "application/AssetIO.hpp"
+#include "formats/pak/Lz4Container.hpp"
 #include "formats/pak/PakIO.hpp"
 
 namespace pak
@@ -332,19 +333,12 @@ PakArchive LoadExtended(FILE* file, const std::filesystem::path& fileName, std::
 			throw AssetException{fmt::format("PXPK entry {} reserved fields are not zero", i)};
 		}
 
-		Compression compression;
-		if (method == static_cast<std::uint32_t>(Compression::Stored))
-		{
-			compression = Compression::Stored;
-		}
-		else if (method == static_cast<std::uint32_t>(Compression::Zlib))
-		{
-			compression = Compression::Zlib;
-		}
-		else
+		if (!IsKnownCompression(method))
 		{
 			throw AssetException{fmt::format("PXPK entry {} uses unsupported compression method {}", i, method)};
 		}
+
+		const auto compression = static_cast<Compression>(method);
 
 		AssetType type;
 		if (!AssetTypeFromUInt(assetTypeValue, type))
@@ -393,20 +387,13 @@ PakArchive LoadExtended(FILE* file, const std::filesystem::path& fileName, std::
 			throw AssetException{fmt::format("PXPK entry '{}' is too large ({} bytes)", name, uncompressedSize)};
 		}
 
-		const auto storedData = ReadRange(file, dataOffset, compressedSize, fileName);
 		std::vector<std::byte> data;
+		std::string decompressError;
 
-		if (compression == Compression::Stored)
+		if (!DecompressEntry(compression, ReadRange(file, dataOffset, compressedSize, fileName),
+			static_cast<std::size_t>(uncompressedSize), data, &decompressError))
 		{
-			data = storedData;
-		}
-		else
-		{
-			std::string decompressError;
-			if (!DecompressZlib(storedData, static_cast<std::size_t>(uncompressedSize), data, &decompressError))
-			{
-				throw AssetException{fmt::format("PXPK entry '{}': {}", name, decompressError)};
-			}
+			throw AssetException{fmt::format("PXPK entry '{}': {}", name, decompressError)};
 		}
 
 		if (ComputeCrc32(data) != crc)
@@ -591,7 +578,11 @@ std::vector<std::byte> SerializeExtended(const PakArchive& archive, const PakSav
 		{
 			std::string compressionError;
 			std::vector<std::byte> compressed;
-			if (!CompressZlib(entry.Data, options.CompressionLevel, compressed, &compressionError))
+			const bool success = options.Method == Compression::Lz4
+				? CompressLz4(entry.Data, compressed, &compressionError)
+				: CompressZlib(entry.Data, options.CompressionLevel, compressed, &compressionError);
+
+			if (!success)
 			{
 				throw AssetException{fmt::format("Unable to compress PXPK entry '{}': {}", entry.Path, compressionError)};
 			}
@@ -599,7 +590,7 @@ std::vector<std::byte> SerializeExtended(const PakArchive& archive, const PakSav
 			if (compressed.size() < entry.Data.size())
 			{
 				storedData = std::move(compressed);
-				method = Compression::Zlib;
+				method = options.Method == Compression::Lz4 ? Compression::Lz4 : Compression::Zlib;
 			}
 		}
 

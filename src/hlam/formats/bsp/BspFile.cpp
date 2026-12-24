@@ -1,10 +1,12 @@
 #include <algorithm>
 #include <cstring>
+#include <memory>
 
 #include <fmt/format.h>
 
 #include "application/AssetIO.hpp"
 #include "formats/bsp/BspFile.hpp"
+#include "formats/pak/Lz4Container.hpp"
 
 namespace bsp
 {
@@ -445,8 +447,71 @@ const char* GetLumpDisplayName(LumpIndex index)
 	return "LUMP_UNKNOWN";
 }
 
+bool UnpackBspFile(FILE* file, std::vector<std::byte>& data)
+{
+	char magic[4];
+	std::rewind(file);
+	const bool packed = std::fread(magic, 1, sizeof(magic), file) == sizeof(magic)
+		&& pak::IsLz4Container(magic, sizeof(magic));
+	std::rewind(file);
+
+	if (!packed)
+	{
+		return false;
+	}
+
+	std::vector<std::byte> stored(static_cast<std::size_t>(GetFileSize(file)));
+	std::rewind(file);
+	const bool complete = std::fread(stored.data(), 1, stored.size(), file) == stored.size();
+	std::rewind(file);
+
+	std::string error{"Could not read the packed BSP file"};
+
+	if (!complete || !pak::DecompressLz4(stored, data, &error))
+	{
+		throw AssetException{error};
+	}
+
+	return true;
+}
+
+namespace
+{
+using TemporaryFile = std::unique_ptr<FILE, decltype(&std::fclose)>;
+
+/** @brief The unpacked contents of a packed map as a temporary file, null if the map is not packed. */
+TemporaryFile OpenUnpacked(FILE* file)
+{
+	std::vector<std::byte> data;
+
+	if (!UnpackBspFile(file, data))
+	{
+		return {nullptr, &std::fclose};
+	}
+
+	TemporaryFile result{std::tmpfile(), &std::fclose};
+
+	if (!result || std::fwrite(data.data(), 1, data.size(), result.get()) != data.size())
+	{
+		throw AssetException{"Could not write the unpacked BSP file to a temporary file"};
+	}
+
+	std::rewind(result.get());
+	return result;
+}
+}
+
 bool IsBspFile(FILE* file)
 {
+	char magic[4];
+	std::rewind(file);
+
+	if (std::fread(magic, 1, sizeof(magic), file) == sizeof(magic) && pak::IsLz4Container(magic, sizeof(magic)))
+	{
+		std::rewind(file);
+		return true;
+	}
+
 	Header header;
 
 	if (!ReadStruct(file, 0, header))
@@ -598,6 +663,11 @@ std::vector<Entity> ParseEntities(std::string_view text, std::vector<std::string
 
 BspFile LoadBspFile(const std::filesystem::path& fileName, FILE* file)
 {
+	if (const auto unpacked = OpenUnpacked(file); unpacked)
+	{
+		return LoadBspFile(fileName, unpacked.get());
+	}
+
 	const auto fileSize = static_cast<std::uint64_t>(GetFileSize(file));
 
 	if (fileSize < sizeof(Header))
@@ -707,6 +777,11 @@ BspFile LoadBspFile(const std::filesystem::path& fileName, FILE* file)
 
 BspFile LoadBspFileWithGeometry(const std::filesystem::path& fileName, FILE* file)
 {
+	if (const auto unpacked = OpenUnpacked(file); unpacked)
+	{
+		return LoadBspFileWithGeometry(fileName, unpacked.get());
+	}
+
 	auto data = LoadBspFile(fileName, file);
 
 	data.Planes = ReadLumpArray<Plane>(file, data.Lumps[static_cast<std::size_t>(LumpIndex::Planes)], "LUMP_PLANES");

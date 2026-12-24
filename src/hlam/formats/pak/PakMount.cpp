@@ -332,19 +332,12 @@ std::shared_ptr<MountedArchive> MountedArchive::Open(const std::filesystem::path
 			const std::uint32_t reserved = ReadU32(entryHeader + 44);
 			cursor += ExtendedEntryHeaderSize;
 
-			Compression compression;
-			if (method == static_cast<std::uint32_t>(Compression::Stored))
-			{
-				compression = Compression::Stored;
-			}
-			else if (method == static_cast<std::uint32_t>(Compression::Zlib))
-			{
-				compression = Compression::Zlib;
-			}
-			else
+			if (!IsKnownCompression(method))
 			{
 				throw AssetException{fmt::format("PXPK entry {} has unknown compression {} in '{}'", i, method, archivePath)};
 			}
+
+			const auto compression = static_cast<Compression>(method);
 
 			AssetType type;
 			if (!AssetTypeFromUInt(assetTypeValue, type))
@@ -410,11 +403,6 @@ std::shared_ptr<MountedArchive> MountedArchive::Open(const std::filesystem::path
 	for (std::size_t i = 0; i < archive->_entries.size(); ++i)
 	{
 		const auto& entry = archive->_entries[i];
-		if (entry.StoredCompression != Compression::Zlib && entry.StoredCompression != Compression::Stored)
-		{
-			continue;
-		}
-
 		std::string reason;
 		if (!IsSafeRelativePakPath(entry.Path, &reason))
 		{
@@ -491,24 +479,13 @@ std::vector<std::byte> MountedArchive::ReadEntry(std::size_t index) const
 	}
 
 	std::lock_guard<std::mutex> lock{_mutex};
-	const auto stored = ReadRange(entry.Offset, storedSize);
-
 	std::vector<std::byte> data;
-	if (entry.StoredCompression == Compression::Stored)
+	std::string error;
+
+	if (!DecompressEntry(entry.StoredCompression, ReadRange(entry.Offset, storedSize),
+		static_cast<std::size_t>(uncompressedSize), data, &error))
 	{
-		data = stored;
-	}
-	else if (entry.StoredCompression == Compression::Zlib)
-	{
-		std::string error;
-		if (!DecompressZlib(stored, static_cast<std::size_t>(uncompressedSize), data, &error))
-		{
-			throw AssetException{fmt::format("Unable to decompress package entry '{}': {}", entry.OriginalPath, error)};
-		}
-	}
-	else
-	{
-		throw AssetException{fmt::format("Package entry '{}' uses an unsupported compression method", entry.OriginalPath)};
+		throw AssetException{fmt::format("Unable to decompress package entry '{}': {}", entry.OriginalPath, error)};
 	}
 
 	if (_format == PakFormat::PrimeXtPak && ComputeCrc32(data) != entry.Crc32)

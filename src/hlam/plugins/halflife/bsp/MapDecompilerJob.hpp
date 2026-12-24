@@ -1,9 +1,12 @@
 #pragma once
 
+#include <memory>
+
 #include <QObject>
 #include <QProcess>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryDir>
 
 #include "plugins/halflife/bsp/MapDecompilerOptions.hpp"
 #include "plugins/halflife/bsp/MapDecompilerProgram.hpp"
@@ -63,6 +66,12 @@ private slots:
 	void OnProcessError(QProcess::ProcessError error);
 
 private:
+	/**
+	*	@brief The tool can't read packed maps, it gets an unpacked copy.
+	*	@return File to decompile, empty if it could not be unpacked.
+	*/
+	QString GetReadableBspFileName();
+
 	void EmitBufferedLines(bool flush);
 
 	AssetManager* const _application;
@@ -74,6 +83,8 @@ private:
 	MapDecompilerOptions _options;
 
 	QString _bspFileName;
+
+	std::unique_ptr<QTemporaryDir> _unpackDirectory;
 
 	QString _destinationDirectory;
 

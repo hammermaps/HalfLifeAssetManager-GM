@@ -8,6 +8,7 @@
 
 #include <miniz.h>
 
+#include "formats/pak/Lz4Container.hpp"
 #include "formats/pak/PakArchive.hpp"
 
 namespace pak
@@ -75,6 +76,7 @@ const char* ToString(Compression compression)
 	{
 	case Compression::Stored: return "Stored";
 	case Compression::Zlib: return "Zlib";
+	case Compression::Lz4: return "LZ4";
 	}
 
 	return "Unknown";
@@ -352,6 +354,44 @@ bool DecompressZlib(const std::vector<std::byte>& input, std::size_t expectedSiz
 		if (error)
 		{
 			*error = "Zlib decompression failed or produced an unexpected size";
+		}
+		return false;
+	}
+
+	return true;
+}
+
+bool IsKnownCompression(std::uint32_t method)
+{
+	return method <= static_cast<std::uint32_t>(Compression::Lz4);
+}
+
+bool DecompressEntry(Compression method, std::vector<std::byte>&& stored, std::size_t expectedSize,
+	std::vector<std::byte>& output, std::string* error)
+{
+	switch (method)
+	{
+	case Compression::Stored:
+		output = std::move(stored);
+		break;
+
+	case Compression::Zlib:
+		return DecompressZlib(stored, expectedSize, output, error);
+
+	case Compression::Lz4:
+		if (!DecompressLz4(stored, output, error))
+		{
+			return false;
+		}
+		break;
+	}
+
+	if (output.size() != expectedSize)
+	{
+		output.clear();
+		if (error)
+		{
+			*error = "The unpacked size does not match the directory";
 		}
 		return false;
 	}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -148,6 +149,12 @@ struct BspFile
 *\t@brief Checks the version signature without loading anything else.
 */
 bool IsBspFile(FILE* file);
+
+/**
+*	@brief Unpacks a PrimeXT map that is stored in an LZ4 container.
+*	@return false if the file is not packed; throws AssetException if the container is damaged.
+*/
+bool UnpackBspFile(FILE* file, std::vector<std::byte>& data);
 
 /**
 *\t@brief Parses a BSP file.
