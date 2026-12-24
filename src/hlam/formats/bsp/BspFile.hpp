@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "formats/bsp/BspFileFormat.hpp"
+#include "graphics/Palette.hpp"
 
 /**
 *\t@brief Read-only access to GoldSrc BSP files (version 29 alpha and 30).
@@ -47,6 +48,19 @@ struct Texture
 	/** @brief Offset of this texture inside the texture lump, negative if unused. */
 	std::int32_t LumpOffset = -1;
 
+	/** @brief Mip level 0 as palette indices, filled by @ref LoadBspFileWithGeometry. */
+	std::vector<std::byte> Mip0;
+
+	/**
+	*\t@brief Palette embedded after the mip chain of this miptex.
+	*\tGoldSrc writes a uint16 entry count followed by 256 RGB triples, so every world
+	*\ttexture carries the palette its indices refer to.
+	*/
+	graphics::RGBPalette Palette;
+
+	/** @brief Whether the embedded palette could be read. */
+	bool HasPalette = false;
+
 	bool HasData() const { return LumpOffset >= 0 && MipCount > 0; }
 
 	bool IsMasked() const { return !Name.empty() && Name.front() == '{'; }
@@ -59,6 +73,7 @@ struct ModelInfo
 	float Mins[3]{};
 	float Maxs[3]{};
 	float Origin[3]{};
+	std::int32_t HeadNodes[4]{};
 	std::int32_t VisLeafs = 0;
 	std::int32_t FirstFace = 0;
 	std::int32_t NumFaces = 0;
@@ -90,6 +105,21 @@ struct BspFile
 	int MarkSurfaceCount = 0;
 	int EdgeCount = 0;
 	int SurfEdgeCount = 0;
+
+	// Geometry arrays. Loaded on request (WorldBuildOptions::LoadGeometry) because the
+	// overview does not need them and large maps carry several megabytes of data.
+	std::vector<Plane> Planes;
+	std::vector<Vertex> Vertices;
+	std::vector<Edge> Edges;
+	std::vector<std::int32_t> SurfEdges;
+	std::vector<Face> Faces;
+	std::vector<TexInfo> TexInfos;
+	std::vector<Node> Nodes;
+	std::vector<Leaf> Leaves;
+	std::vector<ClipNode> ClipNodes;
+	std::vector<std::uint16_t> MarkSurfaces;
+	/** @brief Lighting lump as RGB lightmaps, indexed through Face::LightOffset. */
+	std::vector<std::byte> Lighting;
 
 	/** @brief Parsed entity lump size in bytes, useful for the overview. */
 	std::size_t EntityLumpSize = 0;
@@ -126,6 +156,13 @@ bool IsBspFile(FILE* file);
 *\t@throws AssetException if the version is unsupported or a lump is out of bounds.
 */
 BspFile LoadBspFile(const std::filesystem::path& fileName, FILE* file);
+
+/**
+*\t@brief Loads a BSP file and additionally reads the geometry arrays the world renderer needs.
+*\tSame validation rules as @ref LoadBspFile; unusable lumps are dropped with a warning so a
+*\tpartially damaged map can still be inspected.
+*/
+BspFile LoadBspFileWithGeometry(const std::filesystem::path& fileName, FILE* file);
 
 /**
 *\t@brief Parses the entity lump text into entities.

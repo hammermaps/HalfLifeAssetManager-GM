@@ -1,5 +1,7 @@
 target_sources(HLAM
 	PRIVATE
+		BspWorldEntity.cpp
+		BspWorldEntity.hpp
 		AnimEvent.hpp
 		AxesEntity.cpp
 		AxesEntity.hpp

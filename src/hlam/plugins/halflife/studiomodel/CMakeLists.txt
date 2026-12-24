@@ -1,5 +1,13 @@
 target_sources(HLAM
 	PRIVATE
+		ModelToolDialog.cpp
+		ModelToolDialog.hpp
+		ModelToolJob.cpp
+		ModelToolJob.hpp
+		ModelToolProgram.cpp
+		ModelToolProgram.hpp
+		ModelToolSettings.cpp
+		ModelToolSettings.hpp
 		StudioModelAsset.cpp
 		StudioModelAsset.hpp
 		StudioModelAssetProvider.cpp

@@ -24,6 +24,10 @@
 #include "graphics/IGraphicsContext.hpp"
 #include "graphics/Palette.hpp"
 
+#include "plugins/halflife/studiomodel/ModelToolDialog.hpp"
+#include "plugins/halflife/studiomodel/ModelToolProgram.hpp"
+#include "plugins/halflife/studiomodel/ModelToolSettings.hpp"
+
 #include "plugins/halflife/studiomodel/StudioModelAsset.hpp"
 #include "plugins/halflife/studiomodel/StudioModelAssetProvider.hpp"
 #include "plugins/halflife/studiomodel/ui/StudioModelEditWidget.hpp"
@@ -56,11 +60,12 @@ const QString WindowStateKey{QStringLiteral("WindowState")};
 const QString WindowGeometryKey{QStringLiteral("WindowGeometry")};
 
 StudioModelAssetProvider::StudioModelAssetProvider(AssetManager* application,
-	const std::shared_ptr<StudioModelSettings>& studioModelSettings)
+	const std::shared_ptr<StudioModelSettings>& studioModelSettings,
+	const std::shared_ptr<ModelToolSettings>& modelToolSettings)
 	: AssetProvider(application)
 	, _logger(CreateQtLoggerSt(HLAMStudioModel()))
 	, _studioModelSettings(studioModelSettings)
-
+	, _modelToolSettings(modelToolSettings)
 	, _studioModelRenderer(std::make_unique<studiomdl::StudioModelRenderer>(
 		CreateQtLoggerSt(HLAMStudioModelRenderer()),
 		_application->GetOpenGLFunctions(), _application->GetColorSettings()))
@@ -200,9 +205,39 @@ QMenu* StudioModelAssetProvider::CreateToolMenu()
 					qt::LaunchDefaultProgram(fileName);
 				}
 			});
+
+		_toolMenu->addSeparator();
+
+		_toolMenu->addAction("Decompile Model...", this, &StudioModelAssetProvider::OnDecompileModel);
+		_toolMenu->addAction("Compile Model...", this, &StudioModelAssetProvider::OnCompileModel);
 	}
 
 	return _toolMenu;
+}
+
+void StudioModelAssetProvider::OnDecompileModel()
+{
+	ShowModelToolDialog(true, {});
+}
+
+void StudioModelAssetProvider::OnCompileModel()
+{
+	ShowModelToolDialog(false, {});
+}
+
+void StudioModelAssetProvider::OnDecompileCurrentModel()
+{
+	const auto asset = GetCurrentAsset();
+
+	ShowModelToolDialog(true, asset ? asset->GetFileName() : QString{});
+}
+
+void StudioModelAssetProvider::ShowModelToolDialog(bool decompile, const QString& inputFileName)
+{
+	ModelToolDialog dialog{_application, _modelToolSettings.get(),
+		decompile ? ModelTool::Decompile : ModelTool::Compile, inputFileName, _application->GetMainWindow()};
+
+	dialog.exec();
 }
 
 void StudioModelAssetProvider::PopulateAssetMenu(QMenu* menu)
@@ -215,6 +250,10 @@ void StudioModelAssetProvider::PopulateAssetMenu(QMenu* menu)
 			dockWidgetsMenu->addAction(dock->toggleViewAction());
 		}
 	}
+
+	menu->addAction("Decompile Model...", this, &StudioModelAssetProvider::OnDecompileCurrentModel);
+
+	menu->addSeparator();
 
 	menu->addAction("Reset Dock Widgets", this, [this]()
 		{

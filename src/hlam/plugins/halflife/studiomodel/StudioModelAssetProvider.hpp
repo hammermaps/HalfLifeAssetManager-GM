@@ -15,6 +15,7 @@
 
 class ApplicationSettings;
 class CameraOperators;
+class ModelToolSettings;
 class QAction;
 class QMenu;
 class SceneCameraOperator;
@@ -41,7 +42,8 @@ class StudioModelAssetProvider final : public AssetProvider
 
 public:
 	explicit StudioModelAssetProvider(AssetManager* application,
-		const std::shared_ptr<StudioModelSettings>& studioModelSettings);
+		const std::shared_ptr<StudioModelSettings>& studioModelSettings,
+		const std::shared_ptr<ModelToolSettings>& modelToolSettings);
 	~StudioModelAssetProvider();
 
 	QString GetProviderName() const override { return "StudioModel"; }
@@ -62,6 +64,18 @@ public:
 	QMenu* CreateToolMenu() override;
 
 	void PopulateAssetMenu(QMenu* menu) override;
+
+private slots:
+	void OnDecompileModel();
+
+	void OnCompileModel();
+
+	void OnDecompileCurrentModel();
+
+private:
+	void ShowModelToolDialog(bool decompile, const QString& inputFileName);
+
+public:
 
 	bool CanLoad(const QString& fileName, FILE* file) const override;
 
@@ -111,6 +125,8 @@ private slots:
 private:
 	const std::shared_ptr<spdlog::logger> _logger;
 	const std::shared_ptr<StudioModelSettings> _studioModelSettings;
+
+	const std::shared_ptr<ModelToolSettings> _modelToolSettings;
 	const std::unique_ptr<studiomdl::StudioModelRenderer> _studioModelRenderer;
 	const std::unique_ptr<StudioModelAsset> _dummyAsset;
 

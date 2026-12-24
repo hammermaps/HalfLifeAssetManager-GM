@@ -10,7 +10,41 @@
 * Map decompilation: the Half-Life Unified SDK Map Decompiler is bundled and can be started from `Asset > Decompile Map...` and `Tools > Half-Life Map` (single map, whole folder, cancel), with all decompiler options, live log output and a `_generated.wad` for embedded textures
 * New options page `Tools > Map Decompiler` for the decompiler program path and the default decompiler options
 
+* 3D BSP viewer in the `Viewer` tab: world geometry with textures, additive
+  lightmaps, sky surfaces and transparent liquids, camera starting at
+  `info_player_start`. Textures use the palette of the user's own WAD3 files
+  (each miptex's embedded palette is used, `gfx/palette.lmp`/WAD3 as fallback);
+  free-look camera with mouse look and W/A/S/D movement (Q/E or Ctrl/Space for
+  up/down, Shift to move faster)
+* Tool textures such as `AAATRIGGER` and `ORIGIN` are drawn at 40 % opacity in a
+  separate blended pass; the engine hides those brushes entirely
+* Clicking a brush in the 3D view selects it: the picked face is tinted orange,
+  the rest of the brush blue, and a side panel lists the entity (class,
+  targetname, all key values) as well as the face (texture, size, flags,
+  distance)
+* Entity icons for everything that has no brush geometry (monsters, items,
+  lights, triggers, path nodes, ...): colour-coded diamonds of constant screen
+  size that ignore depth, clickable like brushes. Entities with an editor icon
+  in `sprites.pak` (`sprites/light.spr`, `sprites/camera.spr`, `trigger_*`, ...)
+  are drawn with that icon instead
+* Studio models referenced by entities are rendered in the 3D view (sequence 0,
+  frame 0, shared decoded model per file); the entity icon is skipped where a
+  model is drawn
+* Vendored MDL tools (`tools/mdldec`, `tools/studiomdl`): DecompMDL turns models
+  into SMD/QC/bitmaps, studiomdl compiles QC back into a model. Built with
+  `HLAM_MDLTOOLS=ON`, shipped next to the application as separate programs
+* New `Models` tab lists the studio models (.mdl) the entities reference with
+  header name, bone/sequence/body-part counts and load status; monster classes
+  without a `model` key fall back to the engine's standard model
+  (`monster_zombie` → `models/zombie.mdl`, ...)
+* New `Sprites` tab lists every sprite the entities reference (thumbnail, size,
+  frame count, load status), and the sprites are drawn in the viewer as
+  camera-facing billboards (additive for `SPR_ADDITIVE`). Multi-frame sprites are
+  animated on the scene clock; the entity `framerate` key overrides the sprite's
+  own intervals and `SPR_RANDOM` sprites get an individual start phase
 ### Bug fixes
+* New options page `Tools > Model Tools` for the paths of the bundled DecompMDL decompiler and the studiomdl compiler, with automatic detection of the bundled copies
+* `StudioModel > Decompile Model...` and `Compile Model...` in the Tools menu (and `Decompile Model...` in the StudioModel asset menu) run the bundled model tools in a dialog with live output, an output directory and cancel support
 
 * Fixed a crash when the first asset opened was a WAD, sprite, PAK or BSP file: the StudioModel provider read the "show controls bar/timeline/edit controls" actions without checking that they exist, and those actions are only created when its own asset menu is populated. It now falls back to the persisted settings.
 

@@ -71,6 +71,8 @@ bool SceneWidget::event(QEvent* event)
 
 	case QEvent::Type::KeyRelease:
 	{
+		emit KeyEvent(static_cast<QKeyEvent*>(event));
+
 		//Forward key input to the previous focus object, if any
 		if (_previousFocusObject)
 		{

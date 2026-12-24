@@ -10,6 +10,9 @@
 
 #include "plugins/halflife/bsp/BspAssetProvider.hpp"
 #include "plugins/halflife/bsp/MapDecompilerSettings.hpp"
+
+#include "plugins/halflife/studiomodel/ModelToolSettings.hpp"
+#include "plugins/halflife/studiomodel/options/OptionsPageModelTools.hpp"
 #include "plugins/halflife/bsp/options/OptionsPageMapDecompiler.hpp"
 
 #include "plugins/halflife/pak/PakAssetProvider.hpp"
@@ -46,7 +49,16 @@ bool HalfLifeAssetManagerPlugin::Initialize(AssetManager* application)
 
 	settings->RegisterSettings(studioModelSettings.get());
 
-	auto studioModelAssetProvider = std::make_unique<StudioModelAssetProvider>(application, studioModelSettings);
+	// Created before the provider so it can be handed to it.
+	const auto modelToolSettings = std::make_shared<ModelToolSettings>(settings->GetSettings());
+
+	settings->RegisterSettings(modelToolSettings.get());
+
+	auto studioModelAssetProvider = std::make_unique<StudioModelAssetProvider>(
+		application, studioModelSettings, modelToolSettings);
+
+	// Captured before the provider is moved into the registry; the BSP viewer renders through it.
+	auto* studioModelRenderer = studioModelAssetProvider->GetStudioModelRenderer();
 	auto studioModelImportProvider = std::make_unique<StudioModelDolImportProvider>(
 		application, studioModelAssetProvider.get());
 
@@ -69,9 +81,11 @@ bool HalfLifeAssetManagerPlugin::Initialize(AssetManager* application)
 	// BSP files are opened read-only for inspection; this provider also owns the
 	// "Decompile Map..." actions because they act on BSP files.
 	application->GetAssetProviderRegistry()->AddProvider(
-		std::make_unique<bsp::BspAssetProvider>(application, mapDecompilerSettings));
+		std::make_unique<bsp::BspAssetProvider>(application, mapDecompilerSettings,
+			studioModelRenderer, studioModelSettings.get()));
 
 	application->GetOptionsPageRegistry()->AddPage(std::make_unique<OptionsPageStudioModel>(studioModelSettings));
+	application->GetOptionsPageRegistry()->AddPage(std::make_unique<OptionsPageModelTools>(modelToolSettings));
 
 	return true;
 }

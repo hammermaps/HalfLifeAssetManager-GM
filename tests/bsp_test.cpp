@@ -19,6 +19,9 @@
 #include "application/AssetIO.hpp"
 #include "formats/bsp/BspFile.hpp"
 #include "formats/bsp/BspFileFormat.hpp"
+#include "formats/bsp/BspWorldBuilder.hpp"
+
+#include <cstdio>
 
 namespace
 {
@@ -60,6 +63,8 @@ struct FixtureOptions
 	bool UnusedTextureSlot{false};
 	std::size_t TrailingData{0};
 	std::size_t PlaneLumpExtraBytes{0};
+	/** @brief Adds a six-sided face so the world builder can be exercised. */
+	bool IncludeGeometry{false};
 };
 
 void WriteFile(const std::filesystem::path& path, const Bytes& data)
@@ -200,8 +205,20 @@ Bytes BuildBsp(const FixtureOptions& options)
 		face.PlaneNumber = 1;
 		face.NumEdges = 4;
 
-		Append(faces, face);
-		Append(faces, face);
+		if (options.IncludeGeometry)
+		{
+			// One hexagon face: FirstEdge 0, six surf edges, first texinfo entry.
+			bsp::Face hexFace;
+			hexFace.PlaneNumber = 0;
+			hexFace.NumEdges = 6;
+			hexFace.TexInfo = 0;
+			Append(faces, hexFace);
+		}
+		else
+		{
+			Append(faces, face);
+			Append(faces, face);
+		}
 
 		addLump(bsp::LumpIndex::Faces, faces);
 	}
@@ -212,7 +229,63 @@ Bytes BuildBsp(const FixtureOptions& options)
 		bsp::Vertex vertex;
 		Append(vertices, vertex);
 
+		if (options.IncludeGeometry)
+		{
+			// Hexagon in the XY plane; more than four points on purpose.
+			const float points[6][3] = {
+				{0.0f, 0.0f, 0.0f}, {64.0f, 0.0f, 0.0f}, {96.0f, 64.0f, 0.0f},
+				{64.0f, 128.0f, 0.0f}, {0.0f, 128.0f, 0.0f}, {-32.0f, 64.0f, 0.0f}};
+
+			for (const auto& point : points)
+			{
+				bsp::Vertex hexVertex;
+				hexVertex.Point[0] = point[0];
+				hexVertex.Point[1] = point[1];
+				hexVertex.Point[2] = point[2];
+				Append(vertices, hexVertex);
+			}
+		}
+
 		addLump(bsp::LumpIndex::Vertexes, vertices);
+	}
+
+	if (options.IncludeGeometry)
+	{
+		Bytes edges;
+
+		for (std::uint16_t i = 0; i < 6; ++i)
+		{
+			bsp::Edge edge;
+			edge.Vertex[0] = static_cast<std::uint16_t>(1 + i);
+			edge.Vertex[1] = static_cast<std::uint16_t>(1 + ((i + 1) % 6));
+			Append(edges, edge);
+		}
+
+		addLump(bsp::LumpIndex::Edges, edges);
+
+		Bytes surfEdges;
+
+		for (std::int32_t i = 0; i < 6; ++i)
+		{
+			Append(surfEdges, i);
+		}
+
+		addLump(bsp::LumpIndex::SurfEdges, surfEdges);
+
+		Bytes texInfos;
+
+		bsp::TexInfo texInfo;
+		texInfo.Vecs[0][0] = 1.0f;
+		texInfo.Vecs[1][1] = 1.0f;
+		texInfo.MipTexture = 0;
+		texInfo.Flags = 0;
+		Append(texInfos, texInfo);
+
+		addLump(bsp::LumpIndex::TexInfo, texInfos);
+
+		// 32 x 32 luxels worth of lighting so the lightmap layout stays in range.
+		Bytes lighting(32 * 32 * 3, std::byte{0x40});
+		addLump(bsp::LumpIndex::Lighting, lighting);
 	}
 
 	Bytes file;
@@ -460,6 +533,26 @@ void TestUnsupportedVersions()
 	std::cout << "Unsupported, HTML and truncated files are rejected: OK\n";
 }
 
+void TestWorldBuilderKeepsAllPolygonVertices()
+{
+	const auto path = TestDirectory / "geometry30.bsp";
+
+	FixtureOptions options;
+	options.IncludeGeometry = true;
+	WriteFile(path, BuildBsp(options));
+
+	std::FILE* file = std::fopen(path.string().c_str(), "rb");
+	assert(file);
+
+	const auto data = bsp::LoadBspFileWithGeometry(path, file);
+	std::fclose(file);
+
+	const auto world = bsp::BuildWorld(data);
+
+	assert(world.Opaque.size() == 1);
+	assert(world.Opaque.front().Vertices.size() == 6);
+}
+
 void TestLumpOutOfBounds()
 {
 	auto bytes = BuildBsp({});
@@ -572,6 +665,7 @@ int main()
 	TestLumpRemainderAndTrailingData();
 	TestUnsupportedVersions();
 	TestLumpOutOfBounds();
+	TestWorldBuilderKeepsAllPolygonVertices();
 	TestEntityParsing();
 	TestIsBspFile();
 

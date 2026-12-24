@@ -34,6 +34,7 @@ This document was made to be converted to PDF with this Visual Studio Code exten
 	* [6.7 Half-Life Sprites (IDSP)](#67-half-life-sprites-idsp)
 	* [6.8 Quake/GoldSrc PAK and Extended PXPK Archives](#68-quakegoldsrc-pak-and-extended-pxpk-archives)
 	* [6.9 Half-Life BSP Files and Map Decompilation](#69-half-life-bsp-files-and-map-decompilation)
+	* [6.10 Model Tools (DecompMDL and studiomdl)](#610-model-tools-decompmdl-and-studiomdl)
 * [7 Menus](#7-menus)
 	* [7.1 File](#71-file)
 	* [7.2 Edit](#72-edit)
@@ -51,6 +52,7 @@ This document was made to be converted to PDF with this Visual Studio Code exten
 	* [8.5 Assets](#85-assets)
 	* [8.6 Game Configurations](#86-game-configurations)
 	* [8.7 Map Decompiler](#87-map-decompiler)
+	* [8.8 Model Tools](#88-model-tools)
 * [9 Half-Life 1 StudioModel](#9-half-life-1-studiomodel)
 	* [9.1 Asset Load Behavior](#91-asset-load-behavior)
 	* [9.2 Asset Menu](#92-asset-menu)
@@ -226,6 +228,21 @@ Asset Manager bundles the Half-Life Unified SDK Map Decompiler. It is a separate
 The dialog exposes the decompiler's options: the algorithm (`Tree` walks the BSP tree and merges brushes back together, `Face to brush` turns every visible face into a brush), whether NULL is applied to generated faces, whether origin brushes are always generated, whether brushes are merged, whether liquids are included, what generated brushes are optimized for, and which entity class name wildcards (for example `trigger_*`) should receive `AAATRIGGER`. Only the `Tree` algorithm accepts the brush options, so the dialog disables them for `Face to brush`. The program is searched next to the Asset Manager executable; an explicit path can be set in the options (Section [Map Decompiler](#87-map-decompiler)).
 
 Progress is shown line by line in the dialog and the result is summarized there and in the messages panel. Cancelling kills the process and discards an incomplete result. A decompiled map is never identical to the original: a BSP does not store the original brush layout, so brush counts, texture axes and brush entities are reconstructions. Only decompile maps you own or have permission to decompile.
+
+## 6.10 Model Tools (DecompMDL and studiomdl)
+
+Two separate programs are bundled next to Asset Manager for working on Half-Life 1 Studio models outside the viewer:
+
+* **DecompMDL (`mdldec`)** converts a `.mdl` (v10) into an SMD file per body part, a `.qc` file and the textures as BMP. It can also extract sprites, WADs and BSPs.
+* **studiomdl** compiles a `.qc` with its SMDs and BMP textures back into a `.mdl`.
+
+Both are started as child processes, never linked into Asset Manager, and are built together with it when the `HLAM_MDLTOOLS` CMake option is enabled (the Linux build script enables them automatically when the compiler supports `-m32`, which studiomdl requires). They are searched in `tools/mdldec` and `tools/studiomdl` next to the Asset Manager executable, in the installed tools directory and on `PATH`.
+
+* `Tools > StudioModel > Decompile Model...` opens a dialog where a model file and an output directory are chosen; the tool writes its files into a subdirectory named after the model.
+* `Tools > StudioModel > Compile Model...` opens the same dialog for a `.qc` file. The QC's directory is the working directory, so `$modelname` and `$cd` paths resolve as written in the QC. Directories named in `$modelname` must already exist.
+* With a StudioModel open, `Asset > Decompile Model...` pre-fills the model's path.
+
+Output is streamed line by line into the dialog; Cancel kills the running tool. The paths of both programs and the last output directory are stored in the options (Section [Model Tools](#88-model-tools)).
 
 <div class="page"/>
 
@@ -587,6 +604,18 @@ The default algorithm, brush optimization and brush option states, and whether a
 
 The destination directory is remembered from the last decompile run instead of being set here.
 
+## 8.8 Model Tools
+
+Configures the bundled model tools (Section [Model Tools (DecompMDL and studiomdl)](#610-model-tools-decompmdl-and-studiomdl)).
+
+### 8.8.1 Decompiler
+
+Path to `mdldec`, or `mdldec.exe` on Windows. Leave it empty to search the bundled copy next to the Asset Manager executable, in the installed tools directory and on `PATH`. The label below the field shows which program is used, or that none was found.
+
+### 8.8.2 Compiler
+
+Path to `studiomdl`, or `studiomdl.exe` on Windows, searched the same way.
+
 <div class="page"/>
 
 # 9 Half-Life 1 StudioModel
@@ -655,6 +684,10 @@ Because not all of the original QC data is available this is only pseudo-QC data
 
 Dumps model info to a file of the user's choosing.
 
+### 9.2.14 Decompile Model...
+
+Opens the model tools dialog with the current model pre-filled and the decompiler selected (Section [Model Tools (DecompMDL and studiomdl)](#610-model-tools-decompmdl-and-studiomdl)).
+
 ## 9.3 Tool Menu
 
 The StudioModel Tool menu adds actions for interacting with StudioModel files outside the program.
@@ -668,6 +701,14 @@ See Section [Supported External Programs](#842-supported-external-programs) for 
 ### 9.3.2 Edit QC File...
 
 Opens the selected QC file in the system-configured text editor.
+
+### 9.3.3 Decompile Model...
+
+Opens the model tools dialog with the decompiler selected, to convert a `.mdl` into SMD, QC and BMP files.
+
+### 9.3.4 Compile Model...
+
+Opens the model tools dialog with the compiler selected, to compile a `.qc` into a `.mdl`.
 
 <div class="page"/>
 

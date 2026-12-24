@@ -229,8 +229,8 @@ void LoadTextures(BspFile& data, FILE* file)
 				break;
 			}
 
-			// Mip offsets are absolute inside the texture lump and point at pixel data.
-			const std::uint64_t levelOffset = mipTexture.MipOffsets[level];
+			// Mip offsets are relative to the start of this miptex struct, not to the lump.
+			const std::uint64_t levelOffset = absoluteOffset + static_cast<std::uint64_t>(mipTexture.MipOffsets[level]);
 
 			const auto width = std::max<std::uint32_t>(1, texture.Width >> level);
 			const auto height = std::max<std::uint32_t>(1, texture.Height >> level);
@@ -245,6 +245,42 @@ void LoadTextures(BspFile& data, FILE* file)
 			}
 
 			++texture.MipCount;
+		}
+
+		// Embedded palette: uint16 entry count, then 256 RGB triples (GoldSrc convention).
+		if (texture.MipCount > 0)
+		{
+			std::uint64_t chainEnd = mipTexture.MipOffsets[0];
+
+			for (int level = 0; level < texture.MipCount; ++level)
+			{
+				chainEnd = std::max<std::uint64_t>(chainEnd, mipTexture.MipOffsets[level]
+					+ static_cast<std::uint64_t>(texture.GetMipPixelCount(level)));
+			}
+
+			const std::uint64_t paletteOffset = absoluteOffset + chainEnd;
+
+			if (HasRange(paletteOffset, 2 + 256 * 3, lumpLength))
+			{
+				std::uint16_t entryCount = 0;
+
+				if (std::fseek(file, static_cast<long>(lumpOffset + paletteOffset), SEEK_SET) == 0
+					&& std::fread(&entryCount, sizeof(entryCount), 1, file) == 1
+					&& entryCount == 256)
+				{
+					std::array<std::uint8_t, 256 * 3> palette{};
+
+					if (std::fread(palette.data(), 1, palette.size(), file) == palette.size())
+					{
+						for (std::size_t i = 0; i < texture.Palette.size(); ++i)
+						{
+							texture.Palette[i] = {palette[i * 3 + 0], palette[i * 3 + 1], palette[i * 3 + 2]};
+						}
+
+						texture.HasPalette = true;
+					}
+				}
+			}
 		}
 
 		if (texture.MipCount == 0 && texture.Width != 0 && texture.Height != 0)
@@ -296,12 +332,43 @@ void LoadModels(BspFile& data, FILE* file)
 		std::memcpy(info.Maxs, model.Maxs, sizeof(info.Maxs));
 		std::memcpy(info.Origin, model.Origin, sizeof(info.Origin));
 
+		std::memcpy(info.HeadNodes, model.HeadNode, sizeof(info.HeadNodes));
+
 		info.VisLeafs = model.VisLeafs;
 		info.FirstFace = model.FirstFace;
 		info.NumFaces = model.NumFaces;
 
 		data.Models.push_back(info);
 	}
+}
+}
+
+namespace
+{
+/**
+*\t@brief Reads a lump into a struct array.
+*\tThe lump was already validated against the file size by LoadBspFile, so only the
+*\tstruct-size remainder has to be handled here.
+*/
+template<typename T>
+std::vector<T> ReadLumpArray(FILE* file, const Lump& lump, const char* lumpName)
+{
+	if (lump.FileLength < static_cast<std::int32_t>(sizeof(T)))
+	{
+		return {};
+	}
+
+	const auto count = static_cast<std::size_t>(lump.FileLength) / sizeof(T);
+
+	std::vector<T> values(count);
+
+	if (std::fseek(file, static_cast<long>(lump.FileOffset), SEEK_SET) != 0
+		|| std::fread(values.data(), sizeof(T), count, file) != count)
+	{
+		throw AssetException{fmt::format("Could not read the {} lump", lumpName)};
+	}
+
+	return values;
 }
 }
 
@@ -632,6 +699,87 @@ BspFile LoadBspFile(const std::filesystem::path& fileName, FILE* file)
 	LoadEntities(data, file);
 	LoadTextures(data, file);
 	LoadModels(data, file);
+
+	std::rewind(file);
+
+	return data;
+}
+
+BspFile LoadBspFileWithGeometry(const std::filesystem::path& fileName, FILE* file)
+{
+	auto data = LoadBspFile(fileName, file);
+
+	data.Planes = ReadLumpArray<Plane>(file, data.Lumps[static_cast<std::size_t>(LumpIndex::Planes)], "LUMP_PLANES");
+	data.Vertices = ReadLumpArray<Vertex>(file, data.Lumps[static_cast<std::size_t>(LumpIndex::Vertexes)],
+		"LUMP_VERTEXES");
+	data.Edges = ReadLumpArray<Edge>(file, data.Lumps[static_cast<std::size_t>(LumpIndex::Edges)], "LUMP_EDGES");
+	data.SurfEdges = ReadLumpArray<std::int32_t>(file,
+		data.Lumps[static_cast<std::size_t>(LumpIndex::SurfEdges)], "LUMP_SURFEDGES");
+	data.Faces = ReadLumpArray<Face>(file, data.Lumps[static_cast<std::size_t>(LumpIndex::Faces)], "LUMP_FACES");
+	data.TexInfos = ReadLumpArray<TexInfo>(file,
+		data.Lumps[static_cast<std::size_t>(LumpIndex::TexInfo)], "LUMP_TEXINFO");
+	data.Nodes = ReadLumpArray<Node>(file, data.Lumps[static_cast<std::size_t>(LumpIndex::Nodes)], "LUMP_NODES");
+	data.Leaves = ReadLumpArray<Leaf>(file, data.Lumps[static_cast<std::size_t>(LumpIndex::Leaves)], "LUMP_LEAVES");
+	data.ClipNodes = ReadLumpArray<ClipNode>(file,
+		data.Lumps[static_cast<std::size_t>(LumpIndex::ClipNodes)], "LUMP_CLIPNODES");
+	data.MarkSurfaces = ReadLumpArray<std::uint16_t>(file,
+		data.Lumps[static_cast<std::size_t>(LumpIndex::MarkSurfaces)], "LUMP_MARKSURFACES");
+
+	{
+		const auto& lump = data.Lumps[static_cast<std::size_t>(LumpIndex::Lighting)];
+
+		if (lump.FileLength > 0)
+		{
+			data.Lighting.resize(static_cast<std::size_t>(lump.FileLength));
+
+			if (std::fseek(file, static_cast<long>(lump.FileOffset), SEEK_SET) != 0
+				|| std::fread(data.Lighting.data(), 1, data.Lighting.size(), file) != data.Lighting.size())
+			{
+				throw AssetException{"Could not read the LUMP_LIGHTING data"};
+			}
+		}
+	}
+
+	// Texture pixels: the renderer needs mip level 0 for every usable miptex.
+	{
+		const auto& lump = data.Lumps[static_cast<std::size_t>(LumpIndex::Textures)];
+
+		for (auto& texture : data.Textures)
+		{
+			if (!texture.HasData())
+			{
+				continue;
+			}
+
+			const auto pixelCount = static_cast<std::size_t>(texture.Width) * static_cast<std::size_t>(texture.Height);
+
+			if (pixelCount == 0)
+			{
+				continue;
+			}
+
+			texture.Mip0.resize(pixelCount);
+
+			const auto offset = static_cast<std::uint64_t>(lump.FileOffset)
+				+ static_cast<std::uint64_t>(texture.LumpOffset) + sizeof(MipTexture);
+
+			if (offset + pixelCount > static_cast<std::uint64_t>(lump.FileOffset + lump.FileLength))
+			{
+				continue;
+			}
+
+			if (std::fseek(file, static_cast<long>(offset), SEEK_SET) == 0)
+			{
+				if (std::fread(texture.Mip0.data(), 1, pixelCount, file) != pixelCount)
+				{
+					texture.Mip0.clear();
+				}
+			}
+		}
+	}
+
+	data.Warnings.push_back(fmt::format("Loaded geometry: {} planes, {} vertices, {} faces, {} lighting bytes",
+		data.Planes.size(), data.Vertices.size(), data.Faces.size(), data.Lighting.size()));
 
 	std::rewind(file);
 

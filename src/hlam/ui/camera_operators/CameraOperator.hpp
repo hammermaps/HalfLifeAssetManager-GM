@@ -2,6 +2,7 @@
 
 #include <cassert>
 
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QObject>
 #include <QString>
@@ -32,6 +33,17 @@ public:
 	{
 		event.ignore();
 	}
+
+	virtual void KeyEvent(QKeyEvent& event)
+	{
+		event.ignore();
+	}
+
+	/**
+	*\t@brief Advances continuous camera movement.
+	*\t@param frameTime Seconds elapsed since the previous update.
+	*/
+	virtual void Update(float frameTime) {}
 
 protected:
 	graphics::Camera _camera;

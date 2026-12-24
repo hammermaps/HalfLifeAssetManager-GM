@@ -7,6 +7,7 @@
 
 #include "application/AssetManager.hpp"
 #include "application/AssetList.hpp"
+#include "filesystem/FileSystem.hpp"
 #include "qt/QtLogging.hpp"
 #include "ui/MainWindow.hpp"
 
@@ -20,10 +21,14 @@
 namespace bsp
 {
 BspAssetProvider::BspAssetProvider(AssetManager* application,
-	const std::shared_ptr<MapDecompilerSettings>& settings)
+	const std::shared_ptr<MapDecompilerSettings>& settings,
+	studiomdl::StudioModelRenderer* studioModelRenderer,
+	StudioModelSettings* studioModelSettings)
 	: AssetProvider{application}
 	, _application{application}
 	, _settings{settings}
+	, _studioModelRenderer{studioModelRenderer}
+	, _studioModelSettings{studioModelSettings}
 	, _batchJob{new MapDecompilerJob{application, this}}
 {
 	connect(_application->GetAssets(), &AssetList::ActiveAssetChanged,
@@ -76,9 +81,15 @@ bool BspAssetProvider::IsCandidateForLoading(const QString& fileName, FILE* file
 
 AssetLoadData BspAssetProvider::Load(const QString& fileName, FILE* file)
 {
-	auto data = LoadBspFile(fileName.toStdString(), file);
+	// Geometry is needed for the 3D view, so load it up front; the overview uses the same data.
+	auto data = LoadBspFileWithGeometry(fileName.toStdString(), file);
 
-	return std::make_unique<BspAsset>(QString{fileName}, _application, this, std::move(data));
+	auto fileSystem = std::make_unique<FileSystem>();
+
+	_application->InitializeFileSystem(*fileSystem, fileName);
+
+	return std::make_unique<BspAsset>(QString{fileName}, _application, this, std::move(data),
+		std::move(fileSystem), _studioModelRenderer, _studioModelSettings);
 }
 
 BspAsset* BspAssetProvider::GetCurrentAsset() const
@@ -88,7 +99,19 @@ BspAsset* BspAssetProvider::GetCurrentAsset() const
 
 void BspAssetProvider::OnActiveAssetChanged(Asset* asset)
 {
-	_currentAsset = qobject_cast<BspAsset*>(asset);
+	auto* bspAsset = qobject_cast<BspAsset*>(asset);
+
+	if (!_currentAsset.isNull() && _currentAsset != bspAsset)
+	{
+		_currentAsset->Deactivate();
+	}
+
+	_currentAsset = bspAsset;
+
+	if (bspAsset)
+	{
+		bspAsset->Activate();
+	}
 }
 
 void BspAssetProvider::OnDecompileMap()

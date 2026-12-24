@@ -14,6 +14,12 @@ class MapDecompilerJob;
 class MapDecompilerSettings;
 class QAction;
 class QMenu;
+class StudioModelSettings;
+
+namespace studiomdl
+{
+class StudioModelRenderer;
+}
 
 namespace bsp
 {
@@ -30,7 +36,9 @@ class BspAssetProvider final : public AssetProvider
 	Q_OBJECT
 
 public:
-	BspAssetProvider(AssetManager* application, const std::shared_ptr<MapDecompilerSettings>& settings);
+	BspAssetProvider(AssetManager* application, const std::shared_ptr<MapDecompilerSettings>& settings,
+		studiomdl::StudioModelRenderer* studioModelRenderer,
+		StudioModelSettings* studioModelSettings);
 
 	~BspAssetProvider();
 
@@ -74,6 +82,10 @@ private:
 	AssetManager* const _application;
 
 	const std::shared_ptr<MapDecompilerSettings> _settings;
+
+	studiomdl::StudioModelRenderer* const _studioModelRenderer;
+
+	StudioModelSettings* const _studioModelSettings;
 
 	QPointer<BspAsset> _currentAsset;
 

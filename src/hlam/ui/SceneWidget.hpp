@@ -6,6 +6,7 @@
 #include <QPointer>
 
 class AssetManager;
+class QKeyEvent;
 class QOpenGLFunctions_1_1;
 
 namespace graphics
@@ -41,6 +42,9 @@ signals:
 	void MouseEvent(QMouseEvent* event);
 
 	void WheelEvent(QWheelEvent* event);
+
+	/** @brief Key press/release; emitted before the event is forwarded to the previous focus object. */
+	void KeyEvent(QKeyEvent* event);
 
 private slots:
 	void OnFocusObjectChanged(QObject* object)

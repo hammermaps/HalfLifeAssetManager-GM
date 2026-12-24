@@ -2,6 +2,8 @@ target_sources(HLAM
 	PRIVATE
 		BspAsset.cpp
 		BspAsset.hpp
+		BspTextureResolver.cpp
+		BspTextureResolver.hpp
 		BspAssetProvider.cpp
 		BspAssetProvider.hpp
 		MapDecompilerDialog.cpp

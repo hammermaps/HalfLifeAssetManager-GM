@@ -87,6 +87,15 @@ option(HLAM_MAPDECOMPILER "Build the vendored Map Decompiler tool (requires the 
 option(HLAM_MAPDECOMPILER_GUI "Also build the vendored Avalonia frontend of the Map Decompiler" OFF)
 
 if (HLAM_MAPDECOMPILER)
+# MDL tools: DecompMDL (models -> SMD/QC) and studiomdl (QC -> models).
+# Separate programs, never linked into HLAM; see tools/mdldec/PROVENANCE.md.
+option(HLAM_MDLTOOLS "Build the vendored MDL decompiler and compiler tools" OFF)
+
+if (HLAM_MDLTOOLS)
+	add_subdirectory(tools/mdldec)
+	add_subdirectory(tools/studiomdl)
+endif()
+
 	set(HLAM_MAPDECOMPILER_OUTPUT_DIR ${CMAKE_BINARY_DIR}/tools/mapdecompiler)
 	add_subdirectory(tools/mapdecompiler)
 endif()
@@ -217,6 +226,15 @@ else()
 	endif()
 	
 	# CPack is only used for Linux versions.
+
+	if (HLAM_MDLTOOLS)
+		install(TARGETS mdldec RUNTIME DESTINATION "${APP_LOCAL_DIR}/tools/mdldec")
+		install(FILES "tools/mdldec/licenses/LICENSE.HalfLifeSDK.txt" "tools/mdldec/PROVENANCE.md"
+			DESTINATION "${APP_LOCAL_DIR}/tools/mdldec")
+		install(TARGETS studiomdl RUNTIME DESTINATION "${APP_LOCAL_DIR}/tools/studiomdl")
+		install(FILES "tools/studiomdl/licenses/LICENSE.HalfLifeSDK.txt" "tools/studiomdl/PROVENANCE.md"
+			DESTINATION "${APP_LOCAL_DIR}/tools/studiomdl")
+	endif()
 	set(CPACK_PACKAGE_CONTACT "https://github.com/SamVanheer/HalfLifeAssetManager")
 	set(CPACK_DEBIAN_FILE_NAME "DEB-DEFAULT")
 	set(CPACK_DEBIAN_PACKAGE_SECTION "editors")
