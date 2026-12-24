@@ -5,6 +5,10 @@
 - Vendored: `src/*.c`, `src/*.h`, `src/monsters/*.h` (renamed directory only),
   plus `upstream_Makefile` for reference
 - License: Half-Life 1 SDK license (`licenses/LICENSE.HalfLifeSDK.txt`)
+- The license text asks for a `third_party_licenses.txt`. Neither this upstream
+  nor Valve's own repository (<https://github.com/ValveSoftware/halflife>)
+  contains such a file (checked 2026-12-24), so there is nothing to pass on. The
+  Id Software notices in the source headers are kept unchanged.
 - Local changes: **none to the sources**. Our `CMakeLists.txt` replaces the
   upstream Makefile and carries over its platform defines.
 

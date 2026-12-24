@@ -14,6 +14,10 @@ binaries.
   `upstream_CMakeLists.txt` for reference
 - License: Half-Life 1 SDK license (`licenses/LICENSE.HalfLifeSDK.txt`), free for
   non-commercial use with Valve products. Keep the file next to the binary.
+- The license text asks for a `third_party_licenses.txt`. Neither this upstream
+  nor Valve's own repository (<https://github.com/ValveSoftware/halflife>)
+  contains such a file (checked 2026-12-24), so there is nothing to pass on. The
+  Id Software notices in the source headers are kept unchanged.
 - Local changes: **none to the sources**. The build is our own
   `CMakeLists.txt` because upstream relies on CMake precompiled headers and
   names the target differently (`decompmdl`). Two things a CMake target inside
