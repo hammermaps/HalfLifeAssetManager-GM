@@ -7,6 +7,9 @@
 ### New features
 
 * PXPK packages can store entries with LZ4 (`LZ4 (loads faster)` next to `Compress entries on save`); packages with LZ4 entries keep that method when saved
+* The BSP viewer draws faces whose textures are only stored in a WAD file. The pixels come from the WADs next to the
+  map, in the directory above, named by the map or in the configured game directories; missing textures are drawn as
+  a checkerboard. Before, such maps were shown empty
 * PrimeXT maps that are packed with LZ4 (`pxlz4`, `pxrad -lz4`) can be opened and decompiled
 * Half-Life BSP files (`.bsp`, version 30 and version 29 Alpha) can be opened read-only: overview with the header's lump table and reader warnings, entity tree with key/values, and texture list with dimensions, mip level count and masked flag
 * Map decompilation: the Half-Life Unified SDK Map Decompiler is bundled and can be started from `Asset > Decompile Map...` and `Tools > Half-Life Map` (single map, whole folder, cancel), with all decompiler options, live log output and a `_generated.wad` for embedded textures

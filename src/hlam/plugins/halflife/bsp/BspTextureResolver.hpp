@@ -34,4 +34,12 @@ struct WorldPalette
 */
 WorldPalette ResolveWorldPalette(AssetManager* application, IFileSystem* fileSystem, const BspFile& file,
 	const std::string& bspFileName);
+
+/**
+*	@brief Fills the textures the map only refers to with the pixels of the WADs: next to the map, in the
+*	directory above, named by worldspawn and in the configured game directories.
+*	@return Warnings about textures that were not found.
+*/
+std::vector<std::string> ResolveExternalTextures(AssetManager* application, IFileSystem* fileSystem, BspFile& file,
+	const std::string& bspFileName);
 }

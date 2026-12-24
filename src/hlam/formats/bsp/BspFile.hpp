@@ -62,7 +62,16 @@ struct Texture
 	/** @brief Whether the embedded palette could be read. */
 	bool HasPalette = false;
 
+	/** @brief The map only stores name and size, the pixels are in a WAD. */
+	bool External = false;
+
+	/** @brief WAD the pixels were taken from, empty until they are resolved. */
+	std::string ExternalSource;
+
 	bool HasData() const { return LumpOffset >= 0 && MipCount > 0; }
+
+	/** @brief Whether faces can use this slot, with or without pixels. */
+	bool IsUsed() const { return HasData() || External; }
 
 	bool IsMasked() const { return !Name.empty() && Name.front() == '{'; }
 

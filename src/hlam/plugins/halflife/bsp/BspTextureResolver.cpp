@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -372,5 +373,155 @@ WorldPalette ResolveWorldPalette(AssetManager* application, IFileSystem* fileSys
 	result.Warnings.push_back("No palette found in the game data; textures are shown in greyscale");
 
 	return result;
+}
+
+std::vector<std::string> ResolveExternalTextures(AssetManager* application, IFileSystem* fileSystem, BspFile& file,
+	const std::string& bspFileName)
+{
+	std::size_t missing = 0;
+
+	for (const auto& texture : file.Textures)
+	{
+		missing += texture.External ? 1 : 0;
+	}
+
+	const auto total = missing;
+
+	const auto loadArchive = [&](const std::filesystem::path& fileName, FILE* wadFile)
+	{
+		wad::WadArchive archive;
+
+		try
+		{
+			archive = wad::LoadWadArchive(fileName, wadFile);
+		}
+		catch (const std::exception&)
+		{
+			return;
+		}
+
+		for (auto& texture : file.Textures)
+		{
+			if (!texture.External || !texture.Mip0.empty())
+			{
+				continue;
+			}
+
+			for (const auto& lump : archive.Lumps)
+			{
+				if (!lump.IsEditableTexture() || !wad::WadLumpNamesEqual(lump.Name, texture.Name))
+				{
+					continue;
+				}
+
+				const auto& source = *lump.Texture;
+				const auto& pixels = source.Mipmaps[0];
+
+				// Texture coordinates were compiled for the size stored in the map.
+				if (source.Width != static_cast<int>(texture.Width) || source.Height != static_cast<int>(texture.Height)
+					|| pixels.size() != source.GetMipPixelCount(0))
+				{
+					continue;
+				}
+
+				texture.Mip0.resize(pixels.size());
+				std::memcpy(texture.Mip0.data(), pixels.data(), pixels.size());
+				texture.Palette = source.Palette;
+				texture.HasPalette = true;
+				texture.ExternalSource = fileName.filename().string();
+				--missing;
+				break;
+			}
+		}
+	};
+
+	QStringList visited;
+
+	const auto loadDirectory = [&](const QString& directory)
+	{
+		const auto canonical = QDir{directory}.canonicalPath();
+
+		if (missing == 0 || directory.isEmpty() || canonical.isEmpty() || visited.contains(canonical))
+		{
+			return;
+		}
+
+		visited.push_back(canonical);
+
+		for (const auto& entry : QDir{canonical}.entryList({QStringLiteral("*.wad")}, QDir::Filter::Files,
+			QDir::SortFlag::Name))
+		{
+			if (missing == 0)
+			{
+				return;
+			}
+
+			const auto path = QDir{canonical}.absoluteFilePath(entry).toStdString();
+
+			if (const auto handle = OpenFile(path); handle)
+			{
+				loadArchive(path, handle.get());
+			}
+		}
+	};
+
+	// The WADs named by the map come first, they decide between equal names.
+	if (const auto* worldspawn = file.FindFirstEntity("worldspawn"); worldspawn && fileSystem)
+	{
+		if (const auto* wad = worldspawn->FindValue("wad"); wad)
+		{
+			for (const auto& entry : QString::fromStdString(*wad).split(QLatin1Char(';'), Qt::SkipEmptyParts))
+			{
+				const auto baseName = GetWadBaseName(entry.trimmed().toStdString());
+
+				if (missing == 0 || baseName.empty())
+				{
+					continue;
+				}
+
+				if (auto handle = fileSystem->TryOpen(baseName, true); handle)
+				{
+					loadArchive(baseName, handle.get());
+				}
+			}
+		}
+	}
+
+	const auto mapDirectory = QFileInfo{QString::fromStdString(bspFileName)}.absolutePath();
+
+	loadDirectory(mapDirectory);
+	loadDirectory(mapDirectory + QStringLiteral("/.."));
+
+	if (application)
+	{
+		if (auto* configurations = application->GetGameConfigurations(); configurations)
+		{
+			for (const auto* configuration : configurations->GetConfigurations())
+			{
+				loadDirectory(configuration->ModDirectory);
+				loadDirectory(configuration->BaseGameDirectory);
+			}
+		}
+	}
+
+	std::vector<std::string> warnings;
+
+	if (missing > 0)
+	{
+		std::string names;
+
+		for (const auto& texture : file.Textures)
+		{
+			if (texture.External && texture.Mip0.empty())
+			{
+				names += (names.empty() ? "" : ", ") + texture.Name;
+			}
+		}
+
+		warnings.push_back(std::to_string(missing) + " of " + std::to_string(total)
+			+ " WAD textures were not found and are drawn as a checkerboard: " + names);
+	}
+
+	return warnings;
 }
 }

@@ -67,7 +67,7 @@ QString ToQString(const std::string& text)
 */
 QImage CreateTextureThumbnail(const Texture& texture, const graphics::RGBPalette& palette, int maxSize)
 {
-	if (!texture.HasData() || texture.Mip0.empty() || texture.Width == 0 || texture.Height == 0)
+	if (texture.Mip0.empty() || texture.Width == 0 || texture.Height == 0)
 	{
 		return {};
 	}
@@ -122,6 +122,10 @@ void BspAsset::BuildWorld()
 
 	_paletteSource = palette.Source;
 	_worldWarnings = palette.Warnings;
+
+	const auto textureWarnings = ResolveExternalTextures(_application, _fileSystem.get(), _file, GetFileName().toStdString());
+
+	_worldWarnings.insert(_worldWarnings.end(), textureWarnings.begin(), textureWarnings.end());
 
 	_world = bsp::BuildWorld(_file);
 
@@ -1350,11 +1354,13 @@ void BspInfoWidget::PopulateTextures()
 		_textureTable->setItem(i, 0, previewItem);
 
 		_textureTable->setItem(i, 1, new QTableWidgetItem{
-			texture.HasData() ? ToQString(texture.Name) : QString{"<unused slot %1>"}.arg(i)});
+			texture.IsUsed() ? ToQString(texture.Name) : QString{"<unused slot %1>"}.arg(i)});
 		_textureTable->setItem(i, 2, new QTableWidgetItem{
-			texture.HasData() ? QString{"%1 x %2"}.arg(texture.Width).arg(texture.Height) : QString{}});
+			texture.IsUsed() ? QString{"%1 x %2"}.arg(texture.Width).arg(texture.Height) : QString{}});
 		_textureTable->setItem(i, 3, new QTableWidgetItem{
-			texture.HasData() ? QString::number(texture.MipCount) : QString{}});
+			texture.HasData() ? QString::number(texture.MipCount)
+				: texture.External ? ToQString(texture.ExternalSource.empty() ? "WAD (not found)" : texture.ExternalSource)
+				: QString{}});
 		_textureTable->setItem(i, 4, new QTableWidgetItem{
 			texture.IsMasked() ? QStringLiteral("yes") : QString{}});
 	}

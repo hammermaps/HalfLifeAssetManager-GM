@@ -72,13 +72,36 @@ FaceGeometry GetFaceGeometry(const BspFile& file, const Face& face)
 			return {};
 		}
 
-		geometry.Points[static_cast<std::size_t>(geometry.Count++)] =
-			ReadPoint(file.Vertices[vertexIndex].Point);
+		geometry.Points.push_back(ReadPoint(file.Vertices[vertexIndex].Point));
+		++geometry.Count;
 	}
 
 	geometry.Valid = geometry.Count >= 3;
 
 	return geometry;
+}
+
+/**
+*	@brief Grey checkerboard for textures whose WAD is not available, so the geometry stays visible.
+*/
+void SetPlaceholder(WorldTexture& texture)
+{
+	constexpr int cellSize = 16;
+
+	texture.Palette[0] = {96, 96, 96};
+	texture.Palette[1] = {128, 128, 128};
+	texture.HasPalette = true;
+	texture.Masked = false;
+	texture.Mip0.resize(static_cast<std::size_t>(texture.Width) * static_cast<std::size_t>(texture.Height));
+
+	for (int y = 0; y < texture.Height; ++y)
+	{
+		for (int x = 0; x < texture.Width; ++x)
+		{
+			texture.Mip0[static_cast<std::size_t>(y) * static_cast<std::size_t>(texture.Width)
+				+ static_cast<std::size_t>(x)] = static_cast<std::byte>((x / cellSize + y / cellSize) & 1);
+		}
+	}
 }
 
 struct LightmapLayout
@@ -357,7 +380,7 @@ BspWorld BuildWorld(const BspFile& file, const WorldBuildOptions& options)
 
 	for (const auto& texture : file.Textures)
 	{
-		if (!texture.HasData())
+		if (!texture.IsUsed())
 		{
 			textureIndexByLump.push_back(static_cast<std::size_t>(-1));
 			continue;
@@ -384,13 +407,16 @@ BspWorld BuildWorld(const BspFile& file, const WorldBuildOptions& options)
 
 		const auto pixelCount = static_cast<std::size_t>(texture.Width) * static_cast<std::size_t>(texture.Height);
 
-		entry.Mip0.assign(pixelCount, std::byte{0});
-
 		if (texture.Mip0.size() == pixelCount)
 		{
 			entry.Mip0 = texture.Mip0;
 		}
-		else if (!texture.Mip0.empty())
+		else
+		{
+			SetPlaceholder(entry);
+		}
+
+		if (!texture.Mip0.empty() && texture.Mip0.size() != pixelCount)
 		{
 			world.Warnings.push_back(fmt::format("Texture \"{}\" has a short mip chain", lookupName));
 		}
@@ -488,7 +514,7 @@ BspWorld BuildWorld(const BspFile& file, const WorldBuildOptions& options)
 
 		const auto& texture = file.Textures[static_cast<std::size_t>(texInfo.MipTexture)];
 
-		if (!texture.HasData())
+		if (!texture.IsUsed())
 		{
 			++skippedTexture;
 			continue;

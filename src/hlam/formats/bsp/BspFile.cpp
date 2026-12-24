@@ -223,6 +223,8 @@ void LoadTextures(BspFile& data, FILE* file)
 			continue;
 		}
 
+		texture.External = mipTexture.MipOffsets[0] == 0 && !texture.Name.empty();
+
 		// Validate the mip chain: level 0 is mandatory, the others are optional.
 		for (int level = 0; level < MipLevelCount; ++level)
 		{
@@ -285,7 +287,7 @@ void LoadTextures(BspFile& data, FILE* file)
 			}
 		}
 
-		if (texture.MipCount == 0 && texture.Width != 0 && texture.Height != 0)
+		if (texture.MipCount == 0 && !texture.External)
 		{
 			data.Warnings.push_back(fmt::format(
 				"Texture \"{}\" has no usable mip data", texture.Name));

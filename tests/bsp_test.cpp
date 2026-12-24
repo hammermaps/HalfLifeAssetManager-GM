@@ -3,7 +3,8 @@
 // g++ -std=c++20 -O0 -g -fPIC -DFMT_HEADER_ONLY -Isrc/hlam \
 //   -I../../build/hlam -I../../build/hlam/vcpkg_installed/x64-linux/include \
 //   -I../../build/hlam/vcpkg_installed/x64-linux/include/miniz -DMINIZ_STATIC_DEFINE \
-//   tests/bsp_test.cpp src/hlam/formats/bsp/BspFile.cpp src/hlam/formats/pak/Lz4Container.cpp \
+//   tests/bsp_test.cpp src/hlam/formats/bsp/BspFile.cpp \
+//   src/hlam/formats/bsp/BspWorldBuilder.cpp src/hlam/formats/pak/Lz4Container.cpp \
 //   ../../build/hlam/vcpkg_installed/x64-linux/lib/libminiz.a ../../build/hlam/vcpkg_installed/x64-linux/lib/liblz4.a \
 //   -o bsp_test && ./bsp_test
 
@@ -68,6 +69,7 @@ struct FixtureOptions
 	std::size_t PlaneLumpExtraBytes{0};
 	/** @brief Adds a six-sided face so the world builder can be exercised. */
 	bool IncludeGeometry{false};
+	bool ExternalTexture{false};
 };
 
 void WriteFile(const std::filesystem::path& path, const Bytes& data)
@@ -150,7 +152,7 @@ Bytes BuildBsp(const FixtureOptions& options)
 
 			for (int level = 0; level < bsp::MipLevelCount; ++level)
 			{
-				miptex.MipOffsets[level] = offset;
+				miptex.MipOffsets[level] = options.ExternalTexture ? 0 : offset;
 
 				const auto width = std::max<std::uint32_t>(1, options.TextureWidth >> level);
 				const auto height = std::max<std::uint32_t>(1, options.TextureHeight >> level);
@@ -160,7 +162,7 @@ Bytes BuildBsp(const FixtureOptions& options)
 
 			Append(textureData, miptex);
 
-			for (int level = 0; level < bsp::MipLevelCount; ++level)
+			for (int level = 0; level < bsp::MipLevelCount && !options.ExternalTexture; ++level)
 			{
 				const auto width = std::max<std::uint32_t>(1, options.TextureWidth >> level);
 				const auto height = std::max<std::uint32_t>(1, options.TextureHeight >> level);
@@ -556,6 +558,33 @@ void TestWorldBuilderKeepsAllPolygonVertices()
 	assert(world.Opaque.front().Vertices.size() == 6);
 }
 
+void TestExternalTextureKeepsFaces()
+{
+	const auto path = TestDirectory / "external30.bsp";
+
+	FixtureOptions options;
+	options.IncludeGeometry = true;
+	options.ExternalTexture = true;
+	WriteFile(path, BuildBsp(options));
+
+	std::FILE* file = std::fopen(path.string().c_str(), "rb");
+	assert(file);
+
+	const auto data = bsp::LoadBspFileWithGeometry(path, file);
+	std::fclose(file);
+
+	assert(data.Textures[0].External);
+	assert(!data.Textures[0].HasData());
+
+	const auto world = bsp::BuildWorld(data);
+
+	assert(world.Opaque.size() == 1);
+	assert(world.Textures.size() == 1);
+	assert(world.Textures[0].Mip0.size() == static_cast<std::size_t>(world.Textures[0].Width) * world.Textures[0].Height);
+
+	std::cout << "Faces with WAD textures are kept: OK\n";
+}
+
 void TestLumpOutOfBounds()
 {
 	auto bytes = BuildBsp({});
@@ -711,6 +740,7 @@ int main()
 	TestUnsupportedVersions();
 	TestLumpOutOfBounds();
 	TestWorldBuilderKeepsAllPolygonVertices();
+	TestExternalTextureKeepsFaces();
 	TestEntityParsing();
 	TestIsBspFile();
 	TestPackedMap();
