@@ -44,8 +44,8 @@ the tool, not by the caller.
 
 - Upstream: <https://github.com/fnky/studiomdl>
 - Commit: `90a285aeea5f850a604be26bf18cf784e385baaf` (see
-  `tools/studiomdl/PROVENANCE.md` for the build requirements: `-m32` and
-  `-fcommon`, otherwise it segfaults in `WriteTextures`)
+  `tools/studiomdl/PROVENANCE.md` for the build requirements and the changes
+  for 64 bit)
 - License: Half-Life 1 SDK license, see above.
 - Function: QC + SMD -> `.mdl` (the compiler, i.e. the reverse direction).
 

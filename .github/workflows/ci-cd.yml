@@ -53,8 +53,8 @@ jobs:
           name: Linux-x64
           path: "Half-Life Asset Manager"
 
-  win32:
-    name: Win32
+  win64:
+    name: Win64
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -68,7 +68,7 @@ jobs:
           version: '5.15.2'
           host: 'windows'
           target: 'desktop'
-          arch: 'win32_msvc2019'
+          arch: 'win64_msvc2019_64'
           dir: '${{github.workspace}}/qt/'
       
       - uses: lukka/get-cmake@latest
@@ -85,7 +85,7 @@ jobs:
           cmake -B ${{github.workspace}}/build -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}}
           -DCMAKE_TOOLCHAIN_FILE=${{github.workspace}}/vcpkg/scripts/buildsystems/vcpkg.cmake
           -DQt5_DIR=${{env.Qt5_DIR}}
-          -A Win32
+          -A x64
       
       - name: Build
         run: cmake --build ${{github.workspace}}/build --config ${{env.BUILD_TYPE}} -j2
@@ -106,5 +106,5 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Win32
+          name: Win64
           path: "Half-Life Asset Manager"

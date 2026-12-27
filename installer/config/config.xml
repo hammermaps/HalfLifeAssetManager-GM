@@ -5,5 +5,5 @@
     <Title>Half-Life Asset Manager</Title>
     <Publisher>Sam Vanheer</Publisher>
     <StartMenuDir>Half-Life Asset Manager</StartMenuDir>
-    <TargetDir>@ApplicationsDirX86@/Half-Life Asset Manager</TargetDir>
+    <TargetDir>@ApplicationsDirX64@/Half-Life Asset Manager</TargetDir>
 </Installer>

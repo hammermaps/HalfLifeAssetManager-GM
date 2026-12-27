@@ -9,15 +9,13 @@
   nor Valve's own repository (<https://github.com/ValveSoftware/halflife>)
   contains such a file (checked 2026-12-24), so there is nothing to pass on. The
   Id Software notices in the source headers are kept unchanged.
-- Local changes: **none to the sources**. Our `CMakeLists.txt` replaces the
-  upstream Makefile and carries over its platform defines.
+- Local changes to the sources, for 64 bit builds: `write.c` aligns and measures
+  with pointers instead of casting them to `int`, `bmpread.c` includes
+  `string.h`. Our `CMakeLists.txt` replaces the upstream Makefile and carries
+  over its platform defines.
 
 ## Build requirements (learned the hard way)
 
-- **Must be 32 bit.** The writer casts pointers through `int`
-  (`pData`/`pStart`), so a 64 bit build compiles cleanly and then segfaults in
-  `WriteTextures()` while writing the texture file. Upstream's Makefile defaults
-  to `ARCH=-m32` for this reason; the CMake target passes `-m32` on non-MSVC.
 - **Needs `-fcommon`.** The code has tentative definitions in several
   translation units (`numbones`, `attachment`, ...), which GCC >= 10 rejects by
   default.

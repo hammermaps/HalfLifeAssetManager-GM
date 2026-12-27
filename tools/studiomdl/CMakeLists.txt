@@ -2,10 +2,8 @@
 #
 # Never linked into HLAM, started as a subprocess only. See PROVENANCE.md.
 #
-# The sources are 1998 code: they assume 32 bit pointers (the writer casts
-# through `int`) and rely on GCC's old `-fcommon` behaviour, so a 64 bit build
-# segfaults inside WriteTextures(). Build 32 bit on 64 bit hosts, exactly like
-# upstream's Makefile (`ARCH=-m32`).
+# The sources are 1998 code and rely on GCC's old `-fcommon` behaviour. They
+# assumed 32 bit pointers in the writer, which is changed, see PROVENANCE.md.
 
 set(STUDIOMDL_SOURCES
 	"${CMAKE_CURRENT_SOURCE_DIR}/src/bmpread.c"
@@ -33,12 +31,8 @@ target_compile_definitions(studiomdl PRIVATE STUDIOMDL)
 if (MSVC)
 	target_compile_options(studiomdl PRIVATE /W0)
 	target_compile_definitions(studiomdl PRIVATE SYSTEM_WIN32 _CONSOLE)
-
-	if (CMAKE_SIZEOF_VOID_P EQUAL 8)
-		message(WARNING "studiomdl expects 32 bit: configure HLAM as 32 bit (win32) or the tool may crash.")
-	endif()
 else()
-	target_compile_options(studiomdl PRIVATE -w -fcommon -m32)
+	target_compile_options(studiomdl PRIVATE -w -fcommon)
 
 	# The POSIX shims the upstream Makefile defines for non-Windows systems.
 	target_compile_definitions(studiomdl PRIVATE
@@ -58,7 +52,6 @@ else()
 		_close=close
 	)
 
-	target_link_options(studiomdl PRIVATE -m32)
 	target_link_libraries(studiomdl PRIVATE m)
 endif()
 

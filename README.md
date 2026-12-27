@@ -81,20 +81,21 @@ These are work-in-progress builds with known issues. Refrain from using these fo
 
 It is recommended to use portable mode (see below) to avoid corrupting the configuration file.
 
-You will need to install the latest Visual C++ x86 redistributable yourself to run these builds: https://aka.ms/vs/17/release/vc_redist.x86.exe
+You will need to install the latest Visual C++ x64 redistributable yourself to run these builds: https://aka.ms/vs/17/release/vc_redist.x64.exe
 
 ## Building
 
 Requirements:
 * CMake 3.25 or newer
 * Visual Studio 2022 or newer (Windows) or GCC 11 (Linux)
-* Qt 5.15.5 (Windows: download 32 bit MSVC 2019 version using Qt maintenance tool. Linux: install package `qtbase5-dev`)
+* A 64 bit system: 32 bit builds are not supported
+* Qt 5.15.5 (Windows: download 64 bit MSVC 2019 version using Qt maintenance tool. Linux: install package `qtbase5-dev`)
 
 Clone the repository using Git. Make sure to clone submodules as well (`--recurse-submodules` on the command line).
 
 Use CMake to generate project files for your platform. When specifying how to set up the project make sure to choose "toolchain" and point it to `<repository root>/vcpkg/scripts/buildsystems/vcpkg.cmake`.
 
-Run configure. You will need to specify the variable `Qt5_DIR`. This should point to the path `<Qt install directory>/5.15.2/msvc2019/lib/cmake/Qt5` (Windows) or `/usr/lib/x86_64-linux-gnu/cmake/Qt5` (Linux). The exact path may differ depending on your system.
+Run configure. You will need to specify the variable `Qt5_DIR`. This should point to the path `<Qt install directory>/5.15.2/msvc2019_64/lib/cmake/Qt5` (Windows) or `/usr/lib/x86_64-linux-gnu/cmake/Qt5` (Linux). The exact path may differ depending on your system.
 
 Point `CMAKE_INSTALL_PREFIX` to `<repository root>/installer/packages/SamVanheer.HalfLifeAssetManager/data`.
 
@@ -104,7 +105,7 @@ Generate the project files and use them to build the project.
 
 Build the install target to deploy required files to the `installer` directory. The PDF manual is generated from [HalfLifeAssetManagerManual.md](docs/manual/HalfLifeAssetManagerManual.md) using the [Markdown PDF](https://marketplace.visualstudio.com/items?itemName=yzane.markdown-pdf) Visual Studio Code extension and will be copied by the install target.
 
-To create the installer you will need to put the program executable and all required Qt libraries in the bin directory, and place the Visual Studio x86 redistributable in the redist directory.
+To create the installer you will need to put the program executable and all required Qt libraries in the bin directory, and place the Visual Studio x64 redistributable in the redist directory.
 
 The batch scripts in the `installer` directory are used to create the offline installer and portable archive.
 

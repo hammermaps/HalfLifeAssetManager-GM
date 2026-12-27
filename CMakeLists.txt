@@ -18,6 +18,10 @@ project(HalfLifeAssetManager
 	DESCRIPTION "Half-Life Asset Manager"
 	LANGUAGES CXX)
 
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+	message(FATAL_ERROR "Only 64-bit targets are supported")
+endif()
+
 # Default to Alpha. CI builds will always be Alpha builds.
 set(BUILD_TYPE "Alpha" "Beta" "Public")
 set(HLAM_BUILD_TYPE "Alpha" CACHE STRING "What type of build you're making")

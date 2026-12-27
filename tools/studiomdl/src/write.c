@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <sys/stat.h>
 #include "cmdlib.h"
 #include "scriplib.h"
@@ -20,7 +21,7 @@ byte *pStart;
 studiohdr_t *phdr;
 studioseqhdr_t *pseqhdr;
 
-#define ALIGN( a ) a = (byte *)((int)((byte *)a + 3) & ~ 3)
+#define ALIGN( a ) a = (byte *)(((uintptr_t)((byte *)a + 3)) & ~(uintptr_t)3)
 void WriteBoneInfo( )
 {
 	int i, j;
@@ -360,7 +361,7 @@ void WriteModel( )
 	vec3_t			*pnorm;
 	mstudiomesh_t	*pmesh;
 	s_trianglevert_t *psrctri;
-	int				cur;
+	byte				*cur;
 	int				total_tris = 0;
 	int				total_strips = 0;
 
@@ -382,7 +383,7 @@ void WriteModel( )
 	}
 	ALIGN( pData );
 
-	cur = (int)pData;
+	cur = pData;
 	for (i = 0; i < nummodels; i++) 
 	{
 		int normmap[MAXSTUDIOVERTS];
@@ -449,8 +450,8 @@ void WriteModel( )
 		{
 			VectorCopy( model[i]->normal[normimap[j]].org, pnorm[j] );
 		}
-		printf("vertices  %6d bytes (%d vertices, %d normals)\n", pData - cur, model[i]->numverts, model[i]->numnorms);
-		cur = (int)pData;
+		printf("vertices  %6d bytes (%d vertices, %d normals)\n", (int)(pData - cur), model[i]->numverts, model[i]->numnorms);
+		cur = pData;
 
 		// save mesh info
 		pmesh = (mstudiomesh_t *)pData;
@@ -486,8 +487,8 @@ void WriteModel( )
 			total_tris += pmesh[j].numtris;
 			total_strips += numcommandnodes;
 		}
-		printf("mesh      %6d bytes (%d tris, %d strips)\n", pData - cur, total_tris, total_strips);
-		cur = (int)pData;
+		printf("mesh      %6d bytes (%d tris, %d strips)\n", (int)(pData - cur), total_tris, total_strips);
+		cur = pData;
 	}	
 }
 
@@ -590,23 +591,23 @@ void WriteFile (void)
 	pData = (byte *)phdr + sizeof( studiohdr_t );
 
 	WriteBoneInfo( );
-	printf("bones     %6d bytes (%d)\n", pData - pStart - total, numbones );
+	printf("bones     %6d bytes (%d)\n", (int)(pData - pStart - total), numbones );
 	total = pData - pStart;
 
 	pData = WriteAnimations( pData, pStart, 0 );
 
 	WriteSequenceInfo( );
-	printf("sequences %6d bytes (%d frames) [%d:%02d]\n", pData - pStart - total, totalframes, (int)totalseconds / 60, (int)totalseconds % 60 );
+	printf("sequences %6d bytes (%d frames) [%d:%02d]\n", (int)(pData - pStart - total), totalframes, (int)totalseconds / 60, (int)totalseconds % 60 );
 	total  = pData - pStart;
 
 	WriteModel( );
-	printf("models    %6d bytes\n", pData - pStart - total );
+	printf("models    %6d bytes\n", (int)(pData - pStart - total) );
 	total  = pData - pStart;
 
 	if (!split_textures)
 	{
 		WriteTextures( );
-		printf("textures  %6d bytes\n", pData - pStart - total );
+		printf("textures  %6d bytes\n", (int)(pData - pStart - total) );
 	}
 
 	phdr->length = pData - pStart;
