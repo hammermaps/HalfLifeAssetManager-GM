@@ -132,6 +132,8 @@ target_include_directories(HLAM
 target_compile_definitions(HLAM
 	PRIVATE
 		QT_MESSAGELOGCONTEXT
+		# the headers of GLM in gtx/ ask for this since 1.0
+		GLM_ENABLE_EXPERIMENTAL
 		$<$<CXX_COMPILER_ID:MSVC>:
 			UNICODE
 			_UNICODE
